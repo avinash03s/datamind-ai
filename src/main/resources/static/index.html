@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DataMind AI - Database Assistant</title>
+
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+
+<div class="app-container">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+
+        <div class="logo">
+            <div class="logo-icon">D</div>
+            <span>DataMind <strong>AI</strong></span>
+        </div>
+
+        <div class="navigation">
+
+            <button class="nav-button active" id="newChatButton">
+                <span class="nav-icon">＋</span>
+                <span>New Chat</span>
+            </button>
+
+            <button class="nav-button" id="databasesButton">
+                <span class="nav-icon">▤</span>
+                <span>Databases</span>
+            </button>
+
+            <button class="nav-button" id="settingsButton">
+                <span class="nav-icon">⚙</span>
+                <span>Settings</span>
+            </button>
+
+        </div>
+
+        <!-- DATABASE CONNECTION -->
+        <div class="connection-section">
+
+            <p class="section-label">DATABASE CONNECTION</p>
+
+            <div class="connection-card">
+
+                <div class="connection-header">
+
+                    <div class="connection-title">
+
+                        <img
+                                src="https://www.postgresql.org/media/img/about/press/elephant.png"
+                                alt="PostgreSQL"
+                                class="postgres-logo">
+
+                        <span>PostgreSQL</span>
+
+                    </div>
+
+                    <span class="connection-dot"></span>
+
+                </div>
+
+                <div class="connection-status">
+                    <span>●</span> Connected
+                </div>
+
+                <p class="connection-description">
+                    Database connection status
+                </p>
+
+            </div>
+
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <!-- HEADER -->
+        <header class="header">
+
+            <div class="header-left">
+
+                <button class="menu-button" id="menuButton">
+                    ☰
+                </button>
+
+                <div>
+                    <h2>DataMind AI</h2>
+                    <p>Intelligent Database Management</p>
+                </div>
+
+            </div>
+
+            <div class="header-right">
+
+                <div class="online-status">
+                    <span class="online-dot"></span>
+                    Online
+                </div>
+
+                <button
+                        class="theme-button"
+                        id="themeButton"
+                        title="Change Theme">
+                    ☼
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <!-- CHAT AREA -->
+        <section class="chat-area">
+
+            <!-- WELCOME SECTION -->
+            <div class="welcome-section" id="welcomeSection">
+
+                <!-- ROBOT -->
+                <div class="robot-container">
+
+                    <div class="robot-glow"></div>
+
+                    <div class="robot-antenna">
+                        <div></div>
+                    </div>
+
+                    <div class="robot-head">
+
+                        <div class="robot-ear left"></div>
+                        <div class="robot-ear right"></div>
+
+                        <div class="robot-face">
+
+                            <div class="robot-eyes">
+                                <span></span>
+                                <span></span>
+                            </div>
+
+                            <div class="robot-smile"></div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="robot-neck"></div>
+
+                    <div class="robot-body">
+                        <div class="robot-body-light"></div>
+                    </div>
+
+                </div>
+
+                <!-- WELCOME TITLE -->
+                <h1>
+                    Welcome to <span>DataMind AI</span>
+                </h1>
+
+            </div>
+
+
+            <!-- CHAT MESSAGES -->
+            <div class="chat-messages" id="chatMessages">
+            </div>
+
+
+            <!-- CHAT INPUT -->
+            <div class="chat-input-wrapper">
+
+                <div class="chat-input-container">
+
+                    <textarea
+                            id="messageInput"
+                            placeholder="Manage your database using AI..."
+                            rows="2"></textarea>
+
+                    <div class="input-actions">
+
+                        <button
+                                class="send-button"
+                                id="sendButton"
+                                title="Send Message">
+                            ↑
+                        </button>
+
+                    </div>
+
+                </div>
+
+                <p class="footer-text">
+                    DataMind AI can make mistakes. Review database
+                    operations before executing them.
+                </p>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+<script src="/js/app.js"></script>
+
+</body>
+</html>
