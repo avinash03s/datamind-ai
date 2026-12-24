@@ -94,8 +94,7 @@ public class SqlExecutionTool {
                                     .toString();
 
                     case "INSERT" ->
-                            "INSERT successful. Affected rows: "
-                                    + jdbcTemplate.update(query);
+                            "INSERT successful. Affected rows: " + jdbcTemplate.update(query);
 
                     case "CREATE" -> {
                         jdbcTemplate.execute(query);
