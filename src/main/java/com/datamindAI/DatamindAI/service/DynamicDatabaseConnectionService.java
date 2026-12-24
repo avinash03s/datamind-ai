@@ -24,26 +24,17 @@ public class DynamicDatabaseConnectionService {
             throws SQLException {
 
         if (databaseName == null || databaseName.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Database name cannot be empty."
-            );
+            throw new IllegalArgumentException("Database name cannot be empty.");
         }
 
         int lastSlash = baseUrl.lastIndexOf('/');
 
         if (lastSlash == -1) {
-            throw new IllegalStateException(
-                    "Invalid PostgreSQL datasource URL."
-            );
+            throw new IllegalStateException("Invalid PostgreSQL datasource URL.");
         }
 
-        String databaseUrl =
-                baseUrl.substring(0, lastSlash + 1) + databaseName;
+        String databaseUrl = baseUrl.substring(0, lastSlash + 1) + databaseName;
 
-        return DriverManager.getConnection(
-                databaseUrl,
-                username,
-                password
-        );
+        return DriverManager.getConnection(databaseUrl, username, password);
     }
 }
