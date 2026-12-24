@@ -18,9 +18,7 @@ public class DatabaseDiscoveryService {
 
         String sql = """
                 SELECT
-                    d.datname AS database_name,
-                    pg_get_userbyid(d.datdba) AS owner,
-                    pg_encoding_to_char(d.encoding) AS encoding
+                    d.datname AS database_name
                 FROM pg_database d
                 WHERE
                     d.datistemplate = false

@@ -14,7 +14,7 @@ public class DatabaseConnectionController {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    @GetMapping("/api/database/test")
+    @GetMapping("/api/database/connection")
     public Map<String, Object> testConnection() {
 
         return jdbcTemplate.queryForMap("""
