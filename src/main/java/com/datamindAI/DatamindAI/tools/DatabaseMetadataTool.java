@@ -19,24 +19,17 @@ public class DatabaseMetadataTool {
 
     private final DynamicDatabaseConnectionService connectionService;
 
-    @Schema(
-            name = "get_database_metadata",
-            description = """
+    @Schema(name = "get_database_metadata", description = """
                     Retrieves PostgreSQL metadata from a selected database.
                     Supports database details, schemas, tables, columns,
                     primary keys, foreign keys, constraints and all metadata.
                     If schemaName is empty, retrieves metadata from all schemas.
-                    """
-    )
+                    """)
     public Map<String, Object> getDatabaseMetadata(
-
-            @Schema(
-                    name = "request",
-                    description = """
+            @Schema(name = "request", description = """
                             DATABASE, SCHEMAS, TABLES, COLUMNS,
                             PRIMARY_KEYS, FOREIGN_KEYS, CONSTRAINTS or ALL.
-                            """
-            )
+                            """)
             String request,
 
             @Schema(name = "databaseName", description = "Name of the target PostgreSQL database.")
@@ -51,6 +44,14 @@ public class DatabaseMetadataTool {
                 return Map.of(
                         "status", "error",
                         "message", "Database name is required."
+                );
+            }
+
+            ///Prevent metadata access to the protected application chat database.
+            if ("datamind_app".equalsIgnoreCase(databaseName.trim())) {
+                return Map.of(
+                        "status", "error",
+                        "message", "Access denied: datamind_app is a protected system database."
                 );
             }
 

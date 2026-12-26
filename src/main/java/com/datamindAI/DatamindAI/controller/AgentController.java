@@ -1,4 +1,3 @@
-
 package com.datamindAI.DatamindAI.controller;
 
 import com.datamindAI.DatamindAI.dto.ChatRequest;
@@ -18,8 +17,7 @@ public class AgentController {
 
     @PostMapping("/chat")
     public ResponseEntity<ChatResponse> chat(@Valid @RequestBody ChatRequest request) {
-        ChatResponse response = databaseAgentService.chat("user", request.sessionId(), request.message());
+        ChatResponse response = databaseAgentService.chat("user", request.sessionId(), request.conversationId(), request.message());
         return ResponseEntity.ok(response);
     }
-
 }

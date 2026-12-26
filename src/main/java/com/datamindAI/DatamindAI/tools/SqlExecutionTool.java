@@ -19,9 +19,7 @@ public class SqlExecutionTool {
     private final DynamicDatabaseConnectionService connectionService;
     private final SqlConfirmationService confirmationService;
 
-    @Schema(
-            name = "executeQuery",
-            description = """
+    @Schema(name = "executeQuery", description = """
                     Executes one SQL statement on the selected PostgreSQL database
                     and schema. UPDATE, DELETE, ALTER, DROP, TRUNCATE,
                     CREATE OR REPLACE and INSERT ON CONFLICT DO UPDATE
@@ -49,6 +47,11 @@ public class SqlExecutionTool {
                 return "Error: Database name is required.";
             }
 
+            /// Prevent the AI agent from modifying the application's chat database.
+            if ("datamind_app".equalsIgnoreCase(databaseName.trim())) {
+                return "Access denied: datamind_app is a protected system database.";
+            }
+
             String query = sql.trim();
 
             if (query.endsWith(";")) {
@@ -64,8 +67,7 @@ public class SqlExecutionTool {
 
             String operation = upper.split(" ")[0];
 
-            boolean needsConfirmation =
-                    List.of("UPDATE", "DELETE", "ALTER", "DROP", "TRUNCATE").contains(operation) || upper.startsWith("CREATE OR REPLACE") || (operation.equals("INSERT") && upper.contains("DO UPDATE"));
+            boolean needsConfirmation = List.of("UPDATE", "DELETE", "ALTER", "DROP", "TRUNCATE").contains(operation) || upper.startsWith("CREATE OR REPLACE") || (operation.equals("INSERT") && upper.contains("DO UPDATE"));
 
             if (needsConfirmation) {
 

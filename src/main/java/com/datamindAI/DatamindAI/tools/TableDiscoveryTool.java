@@ -15,7 +15,9 @@ public class TableDiscoveryTool {
 
     @Schema(name = "discover_database_tables", description = "List tables with their columns and data types.")
     public Map<String, Object> discoverTables(
-            @Schema(name = "request", description = "What the user wants to know about tables.") String request) {
+
+            @Schema(name = "request", description = "What the user wants to know about tables.")
+            String request) {
 
         try {
             String tables = jdbcTemplate.queryForList("""
