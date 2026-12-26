@@ -91,49 +91,14 @@ public class DatabaseAgentService {
     public String confirmSqlOperation(String userId, String sessionId) {
 
         if (sessionId == null || sessionId.isBlank()) {
-            return "Error: ADK session ID is required.";
+            return "Invalid session. Please start a new chat.";
         }
 
-        String executionResult = confirmationService.confirm();
+        // Execute only the SQL operation confirmed by the user.
 
-        if (!executionResult.startsWith("SQL operation executed successfully")) {
-            return executionResult;
-        }
+        // Do not trigger another agent run here.
+        // Updated data will be fetched only when the user asks for it.
 
-        String contextMessage = """
-                IMPORTANT EXECUTION UPDATE:
-
-                The user has confirmed the previously requested SQL
-                modification.
-
-                The SQL operation has already been executed successfully.
-
-                Execution result:
-                %s
-
-                Follow-up instructions:
-                1. Consider the previous modification completed.
-                2. Never execute the same modification again.
-                3. If the user asks to show, display, check or verify
-                   the affected data, generate a new SELECT query.
-                4. Use the previous conversation context to identify
-                   the database, schema, table and affected record.
-                5. Execute SELECT directly without modification confirmation.
-                """.formatted(executionResult);
-
-        StringBuilder response = new StringBuilder();
-
-        runner.runAsync(userId, sessionId, Content.fromParts(Part.fromText(contextMessage))).blockingForEach(event -> {
-
-            if (event.finalResponse() && event.content().isPresent()) {
-                response.append(event.stringifyContent());
-            }
-        });
-
-        if (response.isEmpty()) {
-            return executionResult;
-        }
-
-        return response.toString();
+        return confirmationService.confirm();
     }
 }
