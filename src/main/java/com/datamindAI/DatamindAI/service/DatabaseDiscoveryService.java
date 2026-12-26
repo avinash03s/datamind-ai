@@ -1,3 +1,4 @@
+
 package com.datamindAI.DatamindAI.service;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -8,6 +9,7 @@ import java.util.Map;
 
 @Service
 public class DatabaseDiscoveryService {
+
     private final JdbcTemplate jdbcTemplate;
 
     public DatabaseDiscoveryService(JdbcTemplate jdbcTemplate) {
@@ -23,6 +25,7 @@ public class DatabaseDiscoveryService {
                 WHERE
                     d.datistemplate = false
                     AND d.datallowconn = true
+                    AND d.datname <> 'datamind_app'
                     AND has_database_privilege(
                         current_user,
                         d.datname,

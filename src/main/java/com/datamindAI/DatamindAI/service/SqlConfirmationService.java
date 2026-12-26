@@ -17,7 +17,6 @@ public class SqlConfirmationService {
     private String pendingDatabase;
     private String pendingSchema;
 
-
     public synchronized void requestConfirmation(String databaseName, String schemaName, String sql) {
         pendingDatabase = databaseName;
         pendingSchema = schemaName;
@@ -39,6 +38,11 @@ public class SqlConfirmationService {
         String schema = pendingSchema;
 
         clearPendingQuery();
+
+        /// Protect the application internal chat database.
+        if ("datamind_app".equalsIgnoreCase(database.trim())) {
+            return "Access denied: datamind_app is a protected system database.";
+        }
 
         try (Connection connection =
                      connectionService.getConnection(database)) {

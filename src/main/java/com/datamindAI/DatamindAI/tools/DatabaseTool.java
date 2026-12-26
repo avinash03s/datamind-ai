@@ -16,8 +16,7 @@ public class DatabaseTool {
 
     private final DatabaseDiscoveryService databaseDiscoveryService;
 
-    @Schema(name = "handleDatabaseRequest",
-            description = """
+    @Schema(name = "handleDatabaseRequest", description = """
                     Retrieves available PostgreSQL databases.
                     Use this tool when the user asks to list or discover databases.
                     """)
