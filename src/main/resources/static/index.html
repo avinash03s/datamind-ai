@@ -1,33 +1,51 @@
-
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DataMind AI - Database Assistant</title>
     <link rel="stylesheet" href="/css/style.css">
 </head>
+
 <body>
 
 <div class="app-container">
 
+    <!-- SIDEBAR -->
     <aside class="sidebar" id="sidebar">
+
         <div class="logo">
             <div class="logo-icon">D</div>
             <span>DataMind <strong>AI</strong></span>
         </div>
 
         <div class="navigation">
+
             <button class="nav-button active" id="newChatButton" type="button">
                 <span class="nav-icon">＋</span>
                 <span>New Chat</span>
             </button>
+
+            <button class="nav-button" id="chatHistoryButton" type="button" aria-expanded="false" aria-controls="chatHistoryContainer">
+                <span class="nav-icon">◷</span>
+                <span>Chat History</span>
+                <span class="history-chevron">›</span>
+            </button>
+
+            <div class="chat-history-container" id="chatHistoryContainer" hidden>
+                <p class="database-list-heading">RECENT CONVERSATIONS</p>
+                <div id="chatHistoryList">
+                    <p class="database-placeholder">Your saved conversations will appear here.</p>
+                </div>
+            </div>
 
             <button class="nav-button" id="databasesButton" type="button">
                 <span class="nav-icon">▤</span>
                 <span>Databases</span>
             </button>
 
+            <!-- DATABASE LIST -->
             <div class="database-list-container" id="databaseListContainer">
                 <p class="database-list-heading">AVAILABLE DATABASES</p>
                 <div id="databaseList">
@@ -42,6 +60,7 @@
                 <span class="settings-chevron">⌄</span>
             </button>
 
+            <!-- SETTINGS OPTIONS -->
             <div class="settings-submenu" id="settingsSubmenu">
                 <details class="settings-option">
                     <summary>Database Settings</summary>
@@ -93,19 +112,19 @@
                     </div>
                 </details>
             </div>
+
         </div>
 
+        <!-- DATABASE CONNECTION -->
         <div class="connection-section">
             <p class="section-label">DATABASE CONNECTION</p>
 
-            <div class="connection-card">
-                <div class="connection-header">
-                    <div class="connection-title">
-                        <img
-                                src="https://www.postgresql.org/media/img/about/press/elephant.png"
-                                alt="PostgreSQL"
-                                class="postgres-logo">
-                        <span>PostgreSQL</span>
+            <div class="connection-card connection-card-compact">
+                <div class="connection-header connection-status-header">
+                    <div class="connection-status disconnected-status"
+                         id="databaseConnectionStatus"
+                         aria-live="polite">
+                        Disconnected
                     </div>
 
                     <span class="connection-dot disconnected-dot"
@@ -113,19 +132,15 @@
                           role="img"
                           aria-label="Database disconnected"></span>
                 </div>
-
-                <div class="connection-status disconnected-status"
-                     id="databaseConnectionStatus"
-                     aria-live="polite">
-                    ● Disconnected
-                </div>
-
-                <p class="connection-description">Database connection status</p>
             </div>
         </div>
+
     </aside>
 
+    <!-- MAIN CONTENT -->
     <main class="main-content">
+
+        <!-- HEADER -->
         <header class="header">
             <div class="header-left">
                 <button class="menu-button" id="menuButton" type="button"
@@ -148,7 +163,10 @@
             </div>
         </header>
 
+        <!-- CHAT AREA -->
         <section class="chat-area" id="chatArea">
+
+            <!-- WELCOME SECTION -->
             <div class="welcome-section" id="welcomeSection">
                 <div class="robot-container">
                     <div class="robot-glow"></div>
@@ -175,9 +193,26 @@
                 <h1>Welcome to <span>DataMind AI</span></h1>
             </div>
 
+            <!-- CHAT MESSAGES -->
             <div class="chat-messages" id="chatMessages"></div>
 
+            <!-- AI TYPING INDICATOR: appears while the user types and while AI processes -->
             <div class="chat-input-wrapper">
+                <div class="ai-typing-indicator" id="aiTypingIndicator" aria-live="polite" aria-label="DataMind AI is thinking">
+                    <div class="mini-robot-avatar" aria-hidden="true">
+                        <span class="mini-robot-antenna"></span>
+                        <span class="mini-robot-ear mini-robot-ear-left"></span>
+                        <span class="mini-robot-ear mini-robot-ear-right"></span>
+                        <span class="mini-robot-face">
+                            <span class="mini-robot-eye"></span>
+                            <span class="mini-robot-eye"></span>
+                            <span class="mini-robot-smile"></span>
+                        </span>
+                        <span class="mini-robot-body"><i></i></span>
+                    </div>
+                    <div class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+                    <span class="typing-label">Thinking</span>
+                </div>
                 <div class="chat-input-container">
                     <textarea
                             id="messageInput"
@@ -188,17 +223,22 @@
                     <div class="input-actions">
                         <button class="send-button" id="sendButton"
                                 type="button" title="Send Message"
-                                aria-label="Send message">↑</button>
+                                aria-label="Send message">➤</button>
                     </div>
                 </div>
 
                 <p class="footer-text">
-
+                    DataMind AI can make mistakes. Review database
+                    operations before executing them.
                 </p>
             </div>
+
         </section>
 
+        <!-- DATABASE EXPLORER -->
         <section class="database-browser" id="databaseBrowser">
+
+            <!-- BROWSER HEADER -->
             <div class="browser-header">
                 <div>
                     <h2 id="browserTitle">Database Explorer</h2>
@@ -211,7 +251,10 @@
                         class="browser-back-button">← Back to Chat</button>
             </div>
 
+            <!-- BROWSER CONTENT -->
             <div class="browser-content">
+
+                <!-- TABLE SIDEBAR -->
                 <aside class="table-sidebar">
                     <h3>TABLES</h3>
                     <div id="tableList">
@@ -221,6 +264,7 @@
                     </div>
                 </aside>
 
+                <!-- TABLE CONTENT -->
                 <div class="table-content">
                     <div class="table-toolbar">
                         <div>
@@ -234,6 +278,7 @@
                                 class="browser-refresh-button">↻ Refresh</button>
                     </div>
 
+                    <!-- DATA GRID -->
                     <div class="table-grid-wrapper">
                         <table class="data-grid" id="dataGrid">
                             <thead>
@@ -247,6 +292,7 @@
                         </table>
                     </div>
 
+                    <!-- PAGINATION -->
                     <div class="table-pagination">
                         <button type="button" id="previousPageButton" disabled>
                             Previous
@@ -257,11 +303,14 @@
                         </button>
                     </div>
                 </div>
+
             </div>
         </section>
+
     </main>
 </div>
 
 <script src="/js/app.js"></script>
 </body>
 </html>
+
