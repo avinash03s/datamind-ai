@@ -1,3 +1,4 @@
+
 // ==========================================
 // 1. GET HTML ELEMENTS
 // ==========================================
@@ -68,7 +69,17 @@ let currentConversation = [];
 let conversationStartedAt = null;
 let currentHistoryId = null;
 
-const CHAT_HISTORY_KEY = "datamind-chat-history-v1";
+// ==========================================
+// CHAT HISTORY STORAGE CONFIGURATION
+// ==========================================
+
+// LOCAL STORAGE (OLD IMPLEMENTATION)
+//
+// Keep this key for future use.
+// If LocalStorage is required again, uncomment this
+// and switch the implementations in Section 12.
+//
+// const CHAT_HISTORY_KEY = "datamind-chat-history-v1";
 
 let confirmationPending = false;
 
@@ -147,7 +158,21 @@ function addMessage(message, sender, options = {}) {
             time: new Date().toISOString()
         });
 
-        saveCurrentConversation();
+        // ==========================================
+        // LOCAL STORAGE (OLD IMPLEMENTATION)
+        // ==========================================
+        //
+        // saveCurrentConversation();
+        //
+        // Future requirement:
+        // Uncomment this line when using LocalStorage.
+        //
+        // ==========================================
+
+        // ==========================================
+        // POSTGRESQL (CURRENT IMPLEMENTATION)
+        // ==========================================
+        // Messages are saved by DatabaseAgentService.
     }
 
     requestAnimationFrame(() => {
@@ -265,6 +290,9 @@ async function sendMessage() {
 
             showConfirmationButtons();
         }
+
+        // Refresh history from PostgreSQL.
+        await loadChatHistory();
 
     } catch (error) {
 
@@ -429,6 +457,9 @@ async function handleSqlAction(endpoint, actionContainer) {
                 : "SQL cancellation processed."
         );
 
+        // Refresh the conversation list.
+        await loadChatHistory();
+
     } catch (error) {
 
         console.error("SQL confirmation error:", error);
@@ -505,6 +536,21 @@ function showDatabaseBrowser() {
 // ==========================================
 // 12. CHAT HISTORY
 // ==========================================
+
+
+// ==================================================
+// OPTION 1: LOCAL STORAGE IMPLEMENTATION (OLD)
+// ==================================================
+//
+// Original LocalStorage code is preserved here.
+// To switch back to LocalStorage:
+// 1. Comment out OPTION 2.
+// 2. Uncomment this complete section.
+// 3. Uncomment saveCurrentConversation() in addMessage().
+// 4. Switch the New Chat history handling accordingly.
+//
+
+/*
 
 function readChatHistory() {
 
@@ -649,6 +695,226 @@ function openSavedConversation(id) {
     closeSidebarSections();
 }
 
+renderChatHistory();
+
+*/
+
+
+// ==================================================
+// OPTION 2: POSTGRESQL IMPLEMENTATION (CURRENT)
+// ==================================================
+
+
+// Fetch latest 15 conversations from Spring Boot.
+async function loadChatHistory() {
+
+    if (!chatHistoryList) {
+        return;
+    }
+
+    try {
+
+        const response = await fetch(
+            `${API_BASE_URL}/api/chat-history`,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `Unable to load chat history: ${response.status}`
+            );
+        }
+
+        const history = await response.json();
+
+        renderChatHistory(
+            Array.isArray(history) ? history : []
+        );
+
+    } catch (error) {
+
+        console.error("Chat history loading error:", error);
+
+        chatHistoryList.innerHTML = "";
+
+        const errorMessage = document.createElement("p");
+
+        errorMessage.className = "database-placeholder";
+        errorMessage.textContent =
+            "Unable to load chat history. Please try again.";
+
+        chatHistoryList.appendChild(errorMessage);
+    }
+}
+
+
+// Render conversations returned by PostgreSQL.
+function renderChatHistory(history) {
+
+    if (!chatHistoryList) {
+        return;
+    }
+
+    chatHistoryList.innerHTML = "";
+
+    if (!history.length) {
+
+        const empty = document.createElement("p");
+
+        empty.className = "database-placeholder";
+        empty.textContent = "No conversations yet.";
+
+        chatHistoryList.appendChild(empty);
+
+        return;
+    }
+
+    history.forEach(conversation => {
+
+        const button = document.createElement("button");
+
+        button.type = "button";
+        button.className = "history-item";
+
+        button.textContent = conversation.title || "Conversation";
+        button.title = conversation.title || "Conversation";
+
+        // Highlight the currently active conversation.
+        if (
+            currentConversationId &&
+            conversation.id === currentConversationId
+        ) {
+            button.classList.add("active");
+        }
+
+        button.addEventListener("click", () => {
+
+            openSavedConversation(conversation.id);
+        });
+
+        chatHistoryList.appendChild(button);
+    });
+}
+
+
+// Open selected conversation and fetch its messages.
+async function openSavedConversation(conversationId) {
+
+    if (!conversationId) {
+        return;
+    }
+
+    if (chatRequestInProgress || sqlActionInProgress) {
+        return;
+    }
+
+    try {
+
+        const response = await fetch(
+            `${API_BASE_URL}/api/chat-history/${conversationId}/messages`,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `Unable to load conversation: ${response.status}`
+            );
+        }
+
+        const messages = await response.json();
+
+        // Retrieve selected conversation details.
+        const historyResponse = await fetch(
+            `${API_BASE_URL}/api/chat-history`,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!historyResponse.ok) {
+            throw new Error("Unable to retrieve conversation details.");
+        }
+
+        const history = await historyResponse.json();
+
+        const selectedConversation = history.find(
+            item => item.id === conversationId
+        );
+
+        if (!selectedConversation) {
+            throw new Error("Conversation not found in recent history.");
+        }
+
+        showChatView();
+
+        chatArea.classList.add("chat-started");
+
+        chatMessages.innerHTML = "";
+
+        welcomeSection.style.display = "none";
+
+        // Restore PostgreSQL conversation ID.
+        currentConversationId = selectedConversation.id;
+
+        // Restore original ADK session ID.
+        currentSessionId = selectedConversation.adkSessionId;
+
+        currentHistoryId = selectedConversation.id;
+
+        conversationStartedAt =
+            selectedConversation.updatedAt || null;
+
+        confirmationPending = false;
+
+        currentConversation = [];
+
+        // Restore all messages in their original order.
+        messages.forEach(message => {
+
+            const sender =
+                message.role === "USER" ? "user" : "ai";
+
+            const content = message.content || "";
+
+            currentConversation.push({
+                sender: sender,
+                message: content,
+                time: message.createdAt
+            });
+
+            addMessage(
+                content,
+                sender,
+                { skipHistory: true }
+            );
+        });
+
+        closeSidebarSections();
+
+        renderChatHistory(history);
+
+        messageInput.focus();
+
+    } catch (error) {
+
+        console.error("Conversation loading error:", error);
+
+        addMessage(
+            "Unable to load this conversation. Please try again.",
+            "ai"
+        );
+    }
+}
+
+
+// ==========================================
+// SIDEBAR SECTION MANAGEMENT
+// ==========================================
+
 function closeSidebarSections() {
 
     if (chatHistoryContainer) {
@@ -684,6 +950,11 @@ function closeSidebarSections() {
     }
 }
 
+
+// ==========================================
+// CHAT HISTORY SIDEBAR BUTTON
+// ==========================================
+
 if (chatHistoryButton && chatHistoryContainer) {
 
     chatHistoryButton.addEventListener("click", () => {
@@ -700,10 +971,20 @@ if (chatHistoryButton && chatHistoryContainer) {
             "aria-expanded",
             String(open)
         );
+
+        if (open) {
+            loadChatHistory();
+        }
     });
 }
 
-renderChatHistory();
+
+// ==========================================
+// INITIAL CHAT HISTORY LOAD
+// ==========================================
+
+loadChatHistory();
+
 
 // ==========================================
 // 13. NEW CHAT FUNCTIONALITY
@@ -713,9 +994,17 @@ newChatButton.addEventListener("click", () => {
 
     showChatView();
 
-    if (currentConversation.length) {
-        saveCurrentConversation();
-    }
+    // ==========================================
+    // LOCAL STORAGE (OLD IMPLEMENTATION)
+    // ==========================================
+    //
+    // if (currentConversation.length) {
+    //     saveCurrentConversation();
+    // }
+    //
+    // Uncomment this when switching back to LocalStorage.
+    //
+    // ==========================================
 
     chatMessages.innerHTML = "";
 
@@ -742,6 +1031,9 @@ newChatButton.addEventListener("click", () => {
     chatRequestInProgress = false;
     sqlActionInProgress = false;
 
+    // PostgreSQL:
+    // Previous conversations remain saved in the database.
+    loadChatHistory();
 });
 
 // ==========================================

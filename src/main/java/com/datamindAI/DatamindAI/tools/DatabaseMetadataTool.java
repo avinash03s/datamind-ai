@@ -13,29 +13,75 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/// it helps AI understand the database structure before performing database operations.
 @Component
 @RequiredArgsConstructor
 public class DatabaseMetadataTool {
 
     private final DynamicDatabaseConnectionService connectionService;
 
+    // The agent uses the tools name, description and parameter information to decide when the tool is relevant.
     @Schema(name = "get_database_metadata", description = """
-                    Retrieves PostgreSQL metadata from a selected database.
-                    Supports database details, schemas, tables, columns,
-                    primary keys, foreign keys, constraints and all metadata.
-                    If schemaName is empty, retrieves metadata from all schemas.
-                    """)
+            Retrieves detailed structural metadata from a user-connected database.
+            
+            PURPOSE:
+            Helps the AI understand the database structure, relationships,
+            keys and constraints before performing database operations.
+            
+            USE THIS TOOL WHEN:
+            1. The user asks about primary keys or foreign keys.
+            2. The user asks about table constraints.
+            3. The AI needs to inspect detailed column information.
+            4. The AI needs to understand table relationships.
+            5. The user requests comprehensive database metadata.
+            
+            SUPPORTED OPERATIONS:
+            - DATABASE: Current database and database user information.
+            - SCHEMAS: Available schemas.
+            - TABLES: Tables across the selected schema or all schemas.
+            - COLUMNS: Column names, data types, nullability and defaults.
+            - PRIMARY_KEYS: Primary key columns.
+            - FOREIGN_KEYS: Foreign key relationships.
+            - CONSTRAINTS: Table constraint information.
+            - ALL: Retrieves all supported metadata categories.
+            
+            DATABASE AND SCHEMA:
+            Always provide the actual selected database name.
+            Provide a schema name when the request is schema-specific.
+            Leave schemaName empty only when metadata from all schemas
+            is required.
+            
+            TOOL SELECTION:
+            Use this tool for detailed metadata inspection.
+            For simple table discovery, prefer TableDiscoveryTool.
+            Do not call this tool unnecessarily when the required
+            information is already available in the conversation.
+            
+            Never invent database metadata or relationships.
+            """
+    )
     public Map<String, Object> getDatabaseMetadata(
             @Schema(name = "request", description = """
-                            DATABASE, SCHEMAS, TABLES, COLUMNS,
-                            PRIMARY_KEYS, FOREIGN_KEYS, CONSTRAINTS or ALL.
-                            """)
+                    Select exactly one metadata operation:
+                    DATABASE, SCHEMAS, TABLES, COLUMNS,
+                    PRIMARY_KEYS, FOREIGN_KEYS, CONSTRAINTS or ALL.
+                    """)
             String request,
 
-            @Schema(name = "databaseName", description = "Name of the target PostgreSQL database.")
+            @Schema(name = "databaseName", description = """
+                    Exact name of the selected user-connected database.
+                    Use the actual database name identified from the conversation
+                    or DatabaseTool results.
+                    Never use an assumed database name.
+                    Never use datamind_app.
+                    """)
             String databaseName,
 
-            @Schema(name = "schemaName", description = "Target schema name. Leave empty for all schemas.")
+            @Schema(name = "schemaName", description = """
+                    Exact schema name to inspect.
+                    Use the previously identified schema name.
+                    Leave empty when metadata from all schemas is required.
+                    """)
             String schemaName) {
 
         try {
@@ -57,18 +103,25 @@ public class DatabaseMetadataTool {
 
             String operation = request.trim().toUpperCase();
 
-            String schema = null;
+            /// If the user provides a schema name, you store it Otherwise, it remains null.
+            /// Why? - Because your metadata queries support two scenarios:
+            /// 1) specific schema: retrieve metadata only from that schema.
+            /// 2) No schema: retrieve metadata across all schemas covered by the query's filters.
+            String schema = null; //Schema handling
 
             if (schemaName != null && !schemaName.isBlank()) {
                 schema = schemaName.trim();
             }
 
+            /// Establishing the database connection
             try (Connection connection = connectionService.getConnection(databaseName)) {
                 JdbcTemplate jdbcTemplate = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
                 Map<String, Object> result = new HashMap<>();
 
+                /// Instead of creating 8 separate methods as tools, you handle 8 metadata operations through one tool method.
                 switch (operation) {
 
+                    //Retrieve information about the currently connected database.
                     case "DATABASE" -> {
                         result.put("database", jdbcTemplate.queryForMap("""
                                 SELECT
@@ -77,6 +130,7 @@ public class DatabaseMetadataTool {
                                 """));
                     }
 
+                    //Retrieve available schemas from the connected database.
                     case "SCHEMAS" -> {
                         result.put("schemas", jdbcTemplate.queryForList("""
                                 SELECT schema_name
@@ -87,14 +141,17 @@ public class DatabaseMetadataTool {
                                 """));
                     }
 
+                    //Retrieve tables from the selected schema or across the filtered schemas.
                     case "TABLES" -> {
                         result.put("tables", getTables(jdbcTemplate, schema));
                     }
 
+                    //Retrieve column information from database tables.
                     case "COLUMNS" -> {
                         result.put("columns", getColumns(jdbcTemplate, schema));
                     }
 
+                    //Retrieve primary key information.
                     case "PRIMARY_KEYS" -> {
                         result.put("primary_keys",
                                 getPrimaryKeys(jdbcTemplate, schema));
@@ -162,6 +219,7 @@ public class DatabaseMetadataTool {
         }
     }
 
+// The database structure is dynamic. So, you need a structure that can store unknown column names and their values.
     private List<Map<String, Object>> getTables(
             JdbcTemplate jdbc,
             String schema) {
@@ -247,3 +305,25 @@ public class DatabaseMetadataTool {
     }
 }
 
+
+/*
+*  @Schema(name = "get_database_metadata", description = """
+                    Retrieves PostgreSQL metadata from a selected database.
+                    Supports database details, schemas, tables, columns,
+                    primary keys, foreign keys, constraints and all metadata.
+                    If schemaName is empty, retrieves metadata from all schemas.
+                    """)
+
+               @Schema(name = "request", description = """
+                            DATABASE, SCHEMAS, TABLES, COLUMNS,
+                            PRIMARY_KEYS, FOREIGN_KEYS, CONSTRAINTS or ALL.
+                            """)
+            String request,
+
+            @Schema(name = "databaseName", description = "Name of the target PostgreSQL database.")
+            String databaseName,
+
+            @Schema(name = "schemaName", description = "Target schema name. Leave empty for all schemas.")
+            String schemaName) {
+
+                    * */

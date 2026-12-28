@@ -50,14 +50,10 @@ public class ChatDatabaseConfig {
 
     private void createDatabaseIfNotExists() throws SQLException {
 
-        try (Connection connection = DriverManager.getConnection(
-                adminDatabaseUrl, username, password)) {
+        try (Connection connection = DriverManager.getConnection(adminDatabaseUrl, username, password)) {
+            String checkSql = "SELECT 1 FROM pg_database WHERE datname = ?";
 
-            String checkSql =
-                    "SELECT 1 FROM pg_database WHERE datname = ?";
-
-            try (PreparedStatement statement =
-                         connection.prepareStatement(checkSql)) {
+            try (PreparedStatement statement = connection.prepareStatement(checkSql)) {
 
                 statement.setString(1, CHAT_DATABASE);
 
