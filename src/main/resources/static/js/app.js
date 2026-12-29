@@ -311,12 +311,12 @@ function showConfirmationButtons() {
     const confirmButton = document.createElement("button");
 
     confirmButton.type = "button";
-    confirmButton.textContent = "Confirm SQL";
+    confirmButton.textContent = "Confirm";
 
     const cancelButton = document.createElement("button");
 
     cancelButton.type = "button";
-    cancelButton.textContent = "Cancel SQL";
+    cancelButton.textContent = "Cancel";
 
     confirmButton.style.marginRight = "10px";
 

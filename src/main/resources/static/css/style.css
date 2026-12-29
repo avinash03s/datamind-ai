@@ -1792,3 +1792,34 @@ body.dark-theme {
 #chatArea .chat-input-wrapper {
     flex: 0 0 auto;
 }
+
+.sql-action-container {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: fit-content;
+    padding: 14px 18px;
+    margin: 15px 0;
+    border-radius: 12px;
+}
+
+.sql-action-container button {
+    padding: 11px 22px;
+    border: none;
+    border-radius: 9px;
+    background: #6957e8;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.sql-action-container button:hover:not(:disabled) {
+    background: #5543d0;
+}
+
+.sql-action-container button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
