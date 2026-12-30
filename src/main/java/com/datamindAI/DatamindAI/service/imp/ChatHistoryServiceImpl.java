@@ -66,11 +66,16 @@ public class ChatHistoryServiceImpl implements ChatHistoryService {
     }
 
     /// transactionManager = "chatTransactionManager", readOnly = true
+
     @Override
     @Transactional()
     public List<ChatConversation> getRecentConversations(String userId) {
-        return conversationRepository.findTop15ByUserIdOrderByUpdatedAtDesc(userId);
+
+        return conversationRepository.findRecentConversationsWithMessages(userId,
+                org.springframework.data.domain.PageRequest.of(0, MAX_CONVERSATIONS)
+        );
     }
+
 
     @Override
     @Transactional()
@@ -99,6 +104,29 @@ public class ChatHistoryServiceImpl implements ChatHistoryService {
     public Optional<ChatConversation> findConversationBySessionId(String sessionId, String userId) {
         return conversationRepository
                 .findByAdkSessionIdAndUserId(sessionId, userId);
+    }
+
+    @Override
+    public void updateConversationTitle(UUID conversationId, String userId, String title) {
+
+        ChatConversation conversation = getConversationOrThrow(conversationId, userId);
+        conversation.setTitle(generateTitle(title));
+
+        log.info("Conversation title updated. ID: {}", conversationId);
+    }
+
+    // Uses the class-level chatTransactionManager, so both deletes succeed or fail together.
+    @Override
+    public void deleteConversation(UUID conversationId, String userId) {
+
+        // Ownership check: only the user's own conversation can be deleted.
+        ChatConversation conversation = getConversationOrThrow(conversationId, userId);
+
+        // Delete child messages before the parent conversation.
+        messageRepository.deleteAll(messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId));
+        conversationRepository.delete(conversation);
+
+        log.info("Conversation deleted. ID: {}", conversationId);
     }
 
 

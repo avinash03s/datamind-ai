@@ -6,6 +6,127 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DataMind AI - Database Assistant</title>
     <link rel="stylesheet" href="/css/style.css">
+
+    <!-- COMPOSER VISIBILITY FIX: style.css ke baad hi rehna chahiye -->
+    <style>
+        html, body { height: 100%; overflow: hidden; }
+        body, .app-container { height: 100vh; height: 100dvh; }
+        .sidebar, .main-content { height: 100%; }
+        .main-content { min-height: 0; overflow: hidden; }
+
+        #chatArea { padding-top: 12px; padding-bottom: 6px; overflow-y: auto; }
+        #chatArea #chatMessages:empty { display: none; }
+        #chatArea.chat-started #chatMessages { padding-bottom: 55px; }
+        #chatArea .welcome-section { padding-bottom: 8px; justify-content: safe center; }
+
+        /* Hidden "Thinking" indicator ab jagah nahi lega */
+        #chatArea .ai-typing-indicator {
+            position: absolute;
+            bottom: 100%;
+            left: 0;
+            margin: 0 0 7px 14px;
+        }
+
+        /* Compact composer */
+        #chatArea .chat-input-container { min-height: 0; padding: 12px 16px; }
+        #chatArea .chat-input-container textarea { flex: none; height: 48px; min-height: 40px; }
+        #chatArea .attachment-preview { margin: 4px 0; max-height: 78px; overflow-y: auto; flex-shrink: 0; }
+        #chatArea .attachment-preview:empty { display: none; }
+        #chatArea .attachment-item { padding: 5px 10px; }
+        #chatArea .input-actions { margin-top: 6px; }
+        #chatArea .footer-text { margin: 6px 0 0; }
+
+        /* Kam height wali screens (laptop) */
+        @media (max-height: 800px) {
+            #chatArea .robot-container { zoom: 0.7; transform: none; }
+            #chatArea .welcome-section h1 { font-size: 26px; margin-top: 8px; }
+            .header { height: 70px; min-height: 70px; }
+        }
+
+        @media (max-height: 560px) {
+            #chatArea .robot-container { display: none; }
+        }
+        /* ===== CLEAN HEADER ===== */
+        .sidebar { padding-top: 16px; }
+        .logo { margin-bottom: 32px; }
+        .header, .dark-theme .header {
+            height: 72px; min-height: 72px; gap: 12px;
+            padding: 0 clamp(12px, 2vw, 24px);
+        }
+        .header { background: #fff; }
+        .dark-theme .header { background: #171a2b; }
+        .header-left { gap: 12px; min-width: 0; }
+        .header-title { min-width: 0; }
+        .header-left h2 { font-size: 17px; font-weight: 600; white-space: nowrap; }
+        .brand-name { display: none; }
+        .sidebar-hidden ~ .main-content .brand-name { display: inline; }
+        .sidebar-hidden ~ .main-content .page-name { display: none; }
+        .menu-button, .theme-button { width: 38px; height: 38px; flex-shrink: 0; border: 0; border-radius: 10px; }
+        .menu-button:hover { background: rgba(134, 87, 255, .15); }
+        .menu-button:focus:not(:focus-visible) { outline: none; }
+        .header-right { gap: 16px; flex-shrink: 0; }
+
+        @media (max-width: 600px) {
+            .online-status { display: flex; font-size: 0; }
+        }
+    </style>
+    <style>
+        /* Success message chhupao; error (.failed) dikhte rahenge */
+        #uploadStatus:not(.failed) { display: none; }
+    </style>
+    <style>
+        /* ===== SIDEBAR DESIGN ===== */
+        .sidebar { width: 264px; min-width: 264px; padding: 16px 12px 12px; background: #0f1129;
+                   border-right: 1px solid rgba(160, 140, 255, .12); }
+        .logo { font-size: 19px; margin-bottom: 26px; gap: 10px; padding-left: 6px; }
+        .logo-icon { width: 36px; height: 36px; font-size: 19px; border-radius: 10px; }
+        .navigation { gap: 4px; }
+        .sidebar .nav-button { height: 44px; min-height: 44px; flex-shrink: 0; gap: 12px; padding: 0 12px;
+                               border-radius: 10px; font-size: 14px; position: relative; }
+        .nav-icon { display: grid; place-items: center; width: 20px; }
+        .sidebar .nav-button:hover { background: rgba(134, 87, 255, .12); color: #fff; }
+        .sidebar .nav-button.active { background: rgba(134, 87, 255, .2); color: #fff; box-shadow: none; }
+        .sidebar .nav-button.active::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 11px;
+                                              width: 3px; border-radius: 3px; background: #9b7aff; }
+        .sidebar #newChatButton { justify-content: center; margin-bottom: 14px; color: #fff; font-weight: 600;
+                                  background: linear-gradient(135deg, #7a4df0, #5a31d0); }
+        .sidebar #newChatButton:hover { filter: brightness(1.12); }
+        .sidebar #newChatButton::before { display: none; }
+        .chat-history-container, .database-list-container { margin: 2px 0 6px 21px; padding: 0 0 0 8px;
+                                                            border-left: 1px solid rgba(160, 140, 255, .2); }
+        .sidebar .history-item { min-height: 34px; padding: 7px 10px; margin: 0 0 2px; font-size: 13px;
+                                 background: transparent; }
+        .sidebar .history-item:hover { background: rgba(134, 87, 255, .12); }
+        .sidebar .history-item.active { background: rgba(134, 87, 255, .25); border-color: transparent; }
+        .connection-section { padding-top: 16px; }
+        .section-label { display: none; }
+        .sidebar .connection-card-compact { min-height: 0; padding: 11px 14px; border-radius: 10px;
+                                            background: rgba(255, 255, 255, .04); }
+        .sidebar .connection-dot { display: none; }
+        @media (max-width: 600px) {
+            .sidebar { box-shadow: 12px 0 30px rgba(0, 0, 0, .45); }
+            .sidebar.sidebar-hidden { display: none; }
+        }
+    </style>
+    <style>
+        /* ===== LIGHT THEME ===== */
+        body:not(.dark-theme) .main-content, body:not(.dark-theme) .chat-area { background:#f4f3fc; }
+        body:not(.dark-theme) .header { background:#fff; border-color:#e3e0f5; }
+        body:not(.dark-theme) .sidebar { background:#fff; color:#1f2247; border-right:1px solid #e3e0f5; }
+        body:not(.dark-theme) .logo strong { color:#6d41e0; }
+        body:not(.dark-theme) .sidebar .nav-button, body:not(.dark-theme) .sidebar .history-item, body:not(.dark-theme) .sidebar .database-item, body:not(.dark-theme) .settings-option > summary { color:#4a4f75; }
+        body:not(.dark-theme) .sidebar .nav-button:hover, body:not(.dark-theme) .sidebar .history-item:hover, body:not(.dark-theme) .sidebar .database-item:hover, body:not(.dark-theme) .settings-option > summary:hover { background:#f1edff; color:#4b27b8; }
+        body:not(.dark-theme) .sidebar .nav-button.active, body:not(.dark-theme) .sidebar .history-item.active, body:not(.dark-theme) .sidebar .database-item.active, body:not(.dark-theme) .settings-option[open] > summary { background:#e9e2ff; color:#4b27b8; }
+        body:not(.dark-theme) .sidebar #newChatButton { color:#fff; background:linear-gradient(135deg,#7a4df0,#5a31d0); }
+        body:not(.dark-theme) .settings-panel { background:#f7f5ff; border-color:#e3dcfb; color:#4a4f75; }
+        body:not(.dark-theme) .settings-panel h4 { color:#1f2247; }
+        body:not(.dark-theme) .settings-note, body:not(.dark-theme) .database-placeholder, body:not(.dark-theme) .database-list-heading { color:#6b7094; }
+        body:not(.dark-theme) .sidebar .connection-card-compact { background:#f7f6fd; border-color:#e3e0f5; }
+        body:not(.dark-theme) .ai-message { border-color:#ddd8f3; box-shadow:0 4px 16px rgba(70,50,150,.08); }
+        body:not(.dark-theme) .chat-input-container { border-color:#d3ccf5; box-shadow:0 8px 28px rgba(70,50,150,.1); }
+        body:not(.dark-theme) .footer-text, body:not(.dark-theme) .online-status { color:#6b7094; }
+        .theme-button:focus:not(:focus-visible) { outline: none; }
+    </style>
 </head>
 
 <body>
@@ -23,12 +144,13 @@
         <div class="navigation">
 
             <button class="nav-button active" id="newChatButton" type="button">
-                <span class="nav-icon">＋</span>
+                <span class="nav-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
                 <span>New Chat</span>
             </button>
 
-            <button class="nav-button" id="chatHistoryButton" type="button" aria-expanded="false" aria-controls="chatHistoryContainer">
-                <span class="nav-icon">◷</span>
+            <button class="nav-button" id="chatHistoryButton" type="button"
+                    aria-expanded="false" aria-controls="chatHistoryContainer">
+                <span class="nav-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg></span>
                 <span>Chat History</span>
                 <span class="history-chevron">›</span>
             </button>
@@ -41,11 +163,10 @@
             </div>
 
             <button class="nav-button" id="databasesButton" type="button">
-                <span class="nav-icon">▤</span>
+                <span class="nav-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>
                 <span>Databases</span>
             </button>
 
-            <!-- DATABASE LIST -->
             <div class="database-list-container" id="databaseListContainer">
                 <p class="database-list-heading">AVAILABLE DATABASES</p>
                 <div id="databaseList">
@@ -55,13 +176,14 @@
 
             <button class="nav-button" id="settingsButton" type="button"
                     aria-expanded="false" aria-controls="settingsSubmenu">
-                <span class="nav-icon">⚙</span>
+                <span class="nav-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg></span>
                 <span>Settings</span>
                 <span class="settings-chevron">⌄</span>
             </button>
 
             <!-- SETTINGS OPTIONS -->
             <div class="settings-submenu" id="settingsSubmenu">
+
                 <details class="settings-option">
                     <summary>Database Settings</summary>
                     <div class="settings-panel">
@@ -111,8 +233,8 @@
                         <p class="settings-note">Version 1.0</p>
                     </div>
                 </details>
-            </div>
 
+            </div>
         </div>
 
         <!-- DATABASE CONNECTION -->
@@ -145,9 +267,9 @@
             <div class="header-left">
                 <button class="menu-button" id="menuButton" type="button"
                         aria-label="Toggle sidebar">☰</button>
-                <div>
-                    <h2>DataMind AI</h2>
-                    <p>Intelligent Database Management</p>
+
+                <div class="header-title">
+                    <h2><span class="brand-name">DataMind AI</span><span class="page-name">Database Assistant</span></h2>
                 </div>
             </div>
 
@@ -168,6 +290,7 @@
 
             <!-- WELCOME SECTION -->
             <div class="welcome-section" id="welcomeSection">
+
                 <div class="robot-container">
                     <div class="robot-glow"></div>
                     <div class="robot-antenna"><div></div></div>
@@ -175,6 +298,7 @@
                     <div class="robot-head">
                         <div class="robot-ear left"></div>
                         <div class="robot-ear right"></div>
+
                         <div class="robot-face">
                             <div class="robot-eyes">
                                 <span></span>
@@ -185,6 +309,7 @@
                     </div>
 
                     <div class="robot-neck"></div>
+
                     <div class="robot-body">
                         <div class="robot-body-light"></div>
                     </div>
@@ -196,34 +321,78 @@
             <!-- CHAT MESSAGES -->
             <div class="chat-messages" id="chatMessages"></div>
 
-            <!-- AI TYPING INDICATOR: appears while the user types and while AI processes -->
+            <!-- CHAT INPUT -->
             <div class="chat-input-wrapper">
-                <div class="ai-typing-indicator" id="aiTypingIndicator" aria-live="polite" aria-label="DataMind AI is thinking">
+
+                <div class="ai-typing-indicator"
+                     id="aiTypingIndicator"
+                     aria-live="polite"
+                     aria-label="DataMind AI is thinking">
+
                     <div class="mini-robot-avatar" aria-hidden="true">
                         <span class="mini-robot-antenna"></span>
                         <span class="mini-robot-ear mini-robot-ear-left"></span>
                         <span class="mini-robot-ear mini-robot-ear-right"></span>
+
                         <span class="mini-robot-face">
                             <span class="mini-robot-eye"></span>
                             <span class="mini-robot-eye"></span>
                             <span class="mini-robot-smile"></span>
                         </span>
+
                         <span class="mini-robot-body"><i></i></span>
                     </div>
-                    <div class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+
+                    <div class="typing-dots" aria-hidden="true">
+                        <span></span><span></span><span></span>
+                    </div>
+
                     <span class="typing-label">Thinking</span>
                 </div>
+
                 <div class="chat-input-container">
+
                     <textarea
                             id="messageInput"
                             placeholder="Manage your database using AI..."
                             rows="2"
                             aria-label="Enter your message"></textarea>
 
+                    <!-- ATTACHMENT PREVIEW -->
+                    <div class="attachment-preview"
+                         id="attachmentPreview"
+                         aria-live="polite"></div>
+
                     <div class="input-actions">
-                        <button class="send-button" id="sendButton"
-                                type="button" title="Send Message"
+
+                        <div class="input-actions-left">
+
+                            <input
+                                    type="file"
+                                    id="fileInput"
+                                    class="file-input-hidden"
+                                    multiple
+                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.sql,.json,.xml,.txt,.png,.jpg,.jpeg,.webp">
+
+                            <button
+                                    type="button"
+                                    class="attach-button"
+                                    id="attachButton"
+                                    title="Attach files"
+                                    aria-label="Attach files">
+                                ＋ Attach
+                            </button>
+
+                            <span id="uploadStatus" class="attachment-status"></span>
+
+                        </div>
+
+                        <button class="send-button"
+                                id="sendButton"
+                                type="button"
+                                title="Send Message"
                                 aria-label="Send message">➤</button>
+
                     </div>
                 </div>
 
@@ -231,14 +400,13 @@
                     DataMind AI can make mistakes. Review database
                     operations before executing them.
                 </p>
-            </div>
 
+            </div>
         </section>
 
         <!-- DATABASE EXPLORER -->
         <section class="database-browser" id="databaseBrowser">
 
-            <!-- BROWSER HEADER -->
             <div class="browser-header">
                 <div>
                     <h2 id="browserTitle">Database Explorer</h2>
@@ -247,16 +415,18 @@
                     </p>
                 </div>
 
-                <button type="button" id="backToChatButton"
-                        class="browser-back-button">← Back to Chat</button>
+                <button type="button"
+                        id="backToChatButton"
+                        class="browser-back-button">
+                    ← Back to Chat
+                </button>
             </div>
 
-            <!-- BROWSER CONTENT -->
             <div class="browser-content">
 
-                <!-- TABLE SIDEBAR -->
                 <aside class="table-sidebar">
                     <h3>TABLES</h3>
+
                     <div id="tableList">
                         <p class="browser-placeholder">
                             Select a database from the sidebar.
@@ -264,8 +434,8 @@
                     </div>
                 </aside>
 
-                <!-- TABLE CONTENT -->
                 <div class="table-content">
+
                     <div class="table-toolbar">
                         <div>
                             <h3 id="selectedTableName">No table selected</h3>
@@ -274,16 +444,19 @@
                             </p>
                         </div>
 
-                        <button type="button" id="refreshTableButton"
-                                class="browser-refresh-button">↻ Refresh</button>
+                        <button type="button"
+                                id="refreshTableButton"
+                                class="browser-refresh-button">
+                            ↻ Refresh
+                        </button>
                     </div>
 
-                    <!-- DATA GRID -->
                     <div class="table-grid-wrapper">
                         <table class="data-grid" id="dataGrid">
                             <thead>
                             <tr><th>Table Preview</th></tr>
                             </thead>
+
                             <tbody>
                             <tr>
                                 <td>Select a table to display its data.</td>
@@ -292,25 +465,338 @@
                         </table>
                     </div>
 
-                    <!-- PAGINATION -->
                     <div class="table-pagination">
                         <button type="button" id="previousPageButton" disabled>
                             Previous
                         </button>
+
                         <span id="pageInformation">Page 1</span>
+
                         <button type="button" id="nextPageButton" disabled>
                             Next
                         </button>
                     </div>
-                </div>
 
+                </div>
             </div>
         </section>
 
     </main>
 </div>
 
+<script>
+    // Default theme dark. Ek baar purani saved "light" setting bhi reset hogi.
+    try {
+        if (!localStorage.getItem("datamind-theme") || !localStorage.getItem("datamind-dark-default")) {
+            localStorage.setItem("datamind-theme", "dark");
+            localStorage.setItem("datamind-dark-default", "1");
+        }
+    } catch (e) {}
+</script>
 <script src="/js/app.js"></script>
+<script>
+    // Send fix: sirf document attach ho aur message khali ho, tab default message bharo
+    function fillFileMessage() {
+        const hasDocument = uploadedAttachments.some(
+            a => !a.isImage && a.statusElement.textContent === "Uploaded"
+        );
+        const busy = uploadInProgress || chatRequestInProgress ||
+                     sqlActionInProgress || confirmationPending;
+
+        if (!busy && hasDocument && !pendingImageAttachments.length &&
+            !messageInput.value.trim()) {
+            messageInput.value = "Please analyze the attached file.";
+        }
+    }
+
+    // Capture phase: ye app.js ke send handler se pehle chalta hai
+    document.addEventListener("click", e => {
+        if (e.target.closest("#sendButton")) fillFileMessage();
+    }, true);
+
+    document.addEventListener("keydown", e => {
+        if (e.target === messageInput && e.key === "Enter" && !e.shiftKey) fillFileMessage();
+    }, true);
+</script>
+<script>
+    // Mobile par sidebar shuru mein band rahe; ☰ se khulega
+    if (window.matchMedia("(max-width: 600px)").matches) {
+        document.getElementById("sidebar").classList.add("sidebar-hidden");
+    }
+</script>
+
+<style>
+    .sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+    .sent-file { display: flex; align-items: center; gap: 8px; max-width: 240px; padding: 8px 12px;
+                 border-radius: 10px; background: rgba(255,255,255,.16); }
+    .sent-file b { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sent-file small { display: block; font-size: 10px; opacity: .8; }
+    .sent-file > div { min-width: 0; }
+</style>
+<script>
+    // Sent message ke andar attached files dikhao
+    const originalAddMessage = addMessage;
+
+    addMessage = function (message, sender, options = {}) {
+        const element = originalAddMessage(message, sender, options);
+        // Send fail ho to images wapas input box mein dikhao (wo abhi pending hain)
+        if (sender === "ai" && String(message).startsWith("Unable to connect to the backend")) {
+            uploadedAttachments.filter(a => a.isImage)
+                .forEach(a => attachmentPreview.appendChild(a.previewElement));
+        }
+        if (sender !== "user" || !currentConversationId) return element;
+
+        const key = "datamind-files:" + currentConversationId;
+        const index = chatMessages.querySelectorAll(".user-message").length - 1;
+        let saved = {};
+        try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (e) {}
+
+        let files = saved[index] || [];
+
+        if (!options.skipHistory) {
+            const ready = uploadedAttachments.filter(a => a.statusElement.textContent === "Uploaded");
+            files = ready.map(a => ({ name: a.fileName, size: a.sizeBytes, image: a.isImage }));
+            saved[index] = files;
+            try { localStorage.setItem(key, JSON.stringify(saved)); } catch (e) {}
+
+            // Send hote hi saari files input box se hata do
+            ready.forEach(a => a.previewElement.remove());
+            uploadedAttachments = uploadedAttachments.filter(a => a.isImage || !ready.includes(a));
+            showUploadStatus("");
+        }
+
+        if (!files.length) return element;
+
+        const list = document.createElement("div");
+        list.className = "sent-files";
+        files.forEach(file => {
+            const chip = document.createElement("div");
+            chip.className = "sent-file";
+            const icon = document.createElement("span");
+            icon.textContent = file.image ? "🖼️" : "📄";
+            const info = document.createElement("div");
+            const name = document.createElement("b");
+            name.textContent = name.title = file.name;
+            const size = document.createElement("small");
+            size.textContent = formatFileSize(file.size);
+            info.append(name, size);
+            chip.append(icon, info);
+            list.appendChild(chip);
+        });
+        element.prepend(list);
+        return element;
+    };
+</script>
+
+<style>
+    .sidebar, .chat-history-container { scrollbar-width: thin; scrollbar-color: #4b4f7a transparent; }
+    .history-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+    .history-row .history-item { flex: 1; min-width: 0; width: auto; }
+    .history-more { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: #b8bad2; font-size: 18px; }
+    .history-more:hover { background: #303456; color: #fff; }
+    .history-delete { flex-basis: 100%; padding: 9px 12px; text-align: left; border: 1px solid #3b3f63;
+                      border-radius: 8px; background: #262a4a; color: #ff7b7b; font-size: 13px; }
+    .history-delete[hidden] { display: none; }
+    .history-more { display: none; }   /* Delete abhi band hai; chalu karne ke liye ye line hatao */
+    .delete-dialog { margin: auto; width: min(360px, 90vw); padding: 22px; border: 1px solid #3b4260;
+                     border-radius: 16px; background: #22263b; color: #f1f2ff; }
+    .delete-dialog::backdrop { background: rgba(8, 9, 20, .65); }
+    .delete-dialog h3 { font-size: 17px; margin-bottom: 8px; }
+    .delete-dialog p { font-size: 13px; color: #b8bad2; margin-bottom: 20px; overflow-wrap: anywhere; }
+    .delete-dialog form { display: flex; justify-content: flex-end; gap: 10px; }
+    .delete-dialog button { padding: 9px 18px; border: 0; border-radius: 9px; background: #34304e; color: #fff; }
+    .delete-dialog button.danger { background: #d93d4a; }
+</style>
+<script>
+    // Chat History: har chat par ⋯ menu aur Delete option
+    const originalRenderChatHistory = renderChatHistory;
+
+    renderChatHistory = function (history) {
+        originalRenderChatHistory(history);
+
+        chatHistoryList.querySelectorAll(".history-item").forEach((item, i) => {
+            const conversation = history[i];
+            const row = document.createElement("div");
+            row.className = "history-row";
+
+            const more = document.createElement("button");
+            more.type = "button";
+            more.className = "history-more";
+            more.textContent = "⋯";
+            more.setAttribute("aria-label", "Chat options");
+
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "history-delete";
+            remove.textContent = "🗑 Delete";
+            remove.hidden = true;
+
+            more.onclick = () => {
+                const open = remove.hidden;
+                chatHistoryList.querySelectorAll(".history-delete").forEach(b => b.hidden = true);
+                remove.hidden = !open;
+            };
+            remove.onclick = () => deleteConversation(conversation);
+
+            item.replaceWith(row);
+            row.append(item, more, remove);
+        });
+    };
+
+    // Screen ke beech mein confirmation box
+    function askDelete(title) {
+        const dialog = document.createElement("dialog");
+        dialog.className = "delete-dialog";
+        dialog.innerHTML = `<h3>Chat delete karein?</h3><p></p>
+            <form method="dialog">
+                <button value="cancel" autofocus>Cancel</button>
+                <button value="delete" class="danger">Delete</button>
+            </form>`;
+        dialog.querySelector("p").textContent = `"${title}" wapas nahi aayegi.`;
+        document.body.appendChild(dialog);
+        dialog.showModal();
+
+        return new Promise(resolve => dialog.addEventListener("close", () => {
+            resolve(dialog.returnValue === "delete");
+            dialog.remove();
+        }));
+    }
+
+    async function deleteConversation(conversation) {
+        if (chatRequestInProgress || sqlActionInProgress || uploadInProgress) return;
+        if (!await askDelete(conversation.title || "Conversation")) return;
+
+        try {
+            const response = await fetch(
+                `${API_BASE_URL}/api/chat-history/${encodeURIComponent(conversation.id)}`,
+                { method: "DELETE" }
+            );
+            if (!response.ok) throw new Error(`Status ${response.status}`);
+
+            try { localStorage.removeItem("datamind-files:" + conversation.id); } catch (e) {}
+
+            if (conversation.id === currentConversationId) {
+                newChatButton.click();   // khuli chat delete hui to New Chat
+            } else {
+                await loadChatHistory();
+            }
+        } catch (error) {
+            console.error("Chat delete error:", error);
+            showUploadStatus("Chat delete nahi hui: " + error.message, true);
+        }
+    }
+
+    loadChatHistory();
+</script>
+
+<style>
+    #welcomeSection { position: relative; overflow: hidden; }
+    .welcome-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #welcomeSection > .robot-container, #welcomeSection > h1, .festive-greeting { position: relative; z-index: 1; }
+    .festive-greeting { margin-top: 10px; font-size: 15px; color: #9b7aff; }
+</style>
+<script>
+    (function () {
+        // Tyohaar: [greeting, aatishbazi ke rang]
+        const festivals = {
+            newyear:  ["Happy New Year!", ["#ffd166", "#9b7aff", "#6ee7f9"]],
+            republic: ["Happy Republic Day!", ["#ff9933", "#ffffff", "#2fbf71"]],
+            independence: ["Happy Independence Day!", ["#ff9933", "#ffffff", "#2fbf71"]],
+            holi:     ["Happy Holi!", ["#ff4d8d", "#ffd166", "#2fd4a7", "#4d9fff"]],
+            diwali:   ["Happy Diwali!", ["#ffb703", "#fb8500", "#ffe8a3"]]
+        };
+
+        const now = new Date();
+        const day = (now.getMonth() + 1) * 100 + now.getDate();
+        let name =
+            day >= 1228 || day <= 107 ? "newyear" :
+            day >= 125 && day <= 127 ? "republic" :
+            day >= 814 && day <= 816 ? "independence" : "network";
+
+        if (now.getFullYear() === 2027) {          // 2028 mein update karna
+            if (day >= 321 && day <= 323) name = "holi";
+            if (day >= 1025 && day <= 1031) name = "diwali";
+        }
+
+        const test = new URLSearchParams(location.search).get("theme");
+        if (test === "network" || Object.hasOwn(festivals, test)) name = test;
+        const festival = festivals[name];
+
+        if (festival) {
+            const text = document.createElement("p");
+            text.className = "festive-greeting";
+            text.textContent = festival[0];
+            welcomeSection.appendChild(text);
+        }
+
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+        const canvas = document.createElement("canvas");
+        canvas.className = "welcome-canvas";
+        canvas.setAttribute("aria-hidden", "true");
+        welcomeSection.prepend(canvas);
+        const ctx = canvas.getContext("2d");
+        const random = (a, b) => a + Math.random() * (b - a);
+
+        const nodes = Array.from({ length: 45 }, () => ({
+            x: Math.random(), y: Math.random(), vx: random(-.0005, .0005), vy: random(-.0005, .0005)
+        }));
+        let sparks = [], frame = 0;
+
+        function burst(w, h) {
+            const x = random(.1, .9) * w, y = random(.1, .55) * h;
+            const color = festival[1][Math.floor(random(0, festival[1].length))];
+            for (let i = 0; i < 36; i++) {
+                const angle = (i / 36) * Math.PI * 2, speed = random(1, 2.6);
+                sparks.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 1, color });
+            }
+        }
+
+        function draw() {
+            requestAnimationFrame(draw);
+            const w = welcomeSection.clientWidth, h = welcomeSection.clientHeight;
+            if (!w || !h) return;                  // chat shuru hone par ruk jata hai
+            if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+            ctx.clearRect(0, 0, w, h);
+
+            if (festival) {
+                if (frame++ % 55 === 0) burst(w, h);
+                sparks = sparks.filter(p => p.life > 0);
+                sparks.forEach(p => {
+                    p.x += p.vx; p.y += p.vy; p.vy += .018; p.vx *= .985; p.life -= .013;
+                    ctx.globalAlpha = Math.max(p.life, 0);
+                    ctx.strokeStyle = p.color;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(p.x - p.vx * 4, p.y - p.vy * 4);
+                    ctx.stroke();
+                });
+            } else {
+                ctx.fillStyle = ctx.strokeStyle = "#8b6cf6";
+                nodes.forEach((a, i) => {
+                    a.x += a.vx; a.y += a.vy;
+                    if (a.x < 0 || a.x > 1) a.vx *= -1;
+                    if (a.y < 0 || a.y > 1) a.vy *= -1;
+                    ctx.globalAlpha = .7;
+                    ctx.beginPath();
+                    ctx.arc(a.x * w, a.y * h, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                    nodes.slice(i + 1).forEach(b => {
+                        const distance = Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
+                        if (distance > 120) return;
+                        ctx.globalAlpha = (1 - distance / 120) * .4;
+                        ctx.beginPath();
+                        ctx.moveTo(a.x * w, a.y * h);
+                        ctx.lineTo(b.x * w, b.y * h);
+                        ctx.stroke();
+                    });
+                });
+            }
+            ctx.globalAlpha = 1;
+        }
+        draw();
+    })();
+</script>
 </body>
 </html>
-

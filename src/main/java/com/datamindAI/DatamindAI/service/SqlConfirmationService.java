@@ -2,95 +2,111 @@
 package com.datamindAI.DatamindAI.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.sql.Connection;
 import java.sql.Statement;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class SqlConfirmationService {
 
     private final DynamicDatabaseConnectionService connectionService;
 
-    private String pendingSql;
-    private String pendingDatabase;
-    private String pendingSchema;
+    // Each chat session keeps its own pending SQL operation.
+    private final ConcurrentHashMap<String, PendingSqlOperation> pendingOperations = new ConcurrentHashMap<>();
 
-    // on the same service instance, preventing simultaneous access to pending SQL data.
-    public synchronized void requestConfirmation(String databaseName, String schemaName, String sql) {
-        // Store the SQL operation and its target database and schema for later execution
-        pendingDatabase = databaseName;
-        pendingSchema = schemaName;
-        pendingSql = sql;
+    private record PendingSqlOperation(String databaseName, String schemaName, String sql) {
     }
 
-    // Prevents multiple threads from checking pending confirmation state simultaneously
-    public synchronized boolean isConfirmationPending() {
-        // Check whether an SQL operation is waiting for user confirmation
-        return pendingSql != null;
+    public boolean requestConfirmation(String sessionId, String databaseName, String schemaName, String sql) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new IllegalArgumentException("Session ID is required.");
+        }
+
+        PendingSqlOperation operation = new PendingSqlOperation(databaseName, schemaName, sql);
+
+        // Prevent replacing an operation that is already waiting for confirmation.
+        boolean added = pendingOperations.putIfAbsent(sessionId, operation) == null;
+
+        if (added) {
+            log.info("SQL confirmation requested for session: {}", sessionId);
+        } else {
+            log.warn("A SQL operation is already pending for session: {}", sessionId);
+        }
+
+        return added;
     }
 
-    public synchronized String confirm() {
+    public boolean isConfirmationPending(String sessionId) {
+        return sessionId != null && pendingOperations.containsKey(sessionId);
+    }
 
-        // Stop if there is no SQL operation waiting for confirmation
-        if (pendingSql == null) {
-            return "No pending SQL operation found.";
+    public String confirm(String sessionId) {
+
+        if (sessionId == null || sessionId.isBlank()) {
+            return "Session ID is required.";
         }
 
-        // Copy the pending details into local variables before clearing them
-        String sql = pendingSql;
-        String database = pendingDatabase;
-        String schema = pendingSchema;
+        // Remove only this session's operation to prevent duplicate execution.
+        PendingSqlOperation operation = pendingOperations.remove(sessionId);
 
-        // Clear pending details to prevent the same operation from being confirmed again
-        clearPendingQuery();
-
-        /// Protect the application internal chat database.
-        if ("datamind_app".equalsIgnoreCase(database.trim())) {
-            return "Access denied: datamind_app is a protected system database.";
+        if (operation == null) {
+            return "No pending SQL operation found for this chat.";
         }
 
-        try (Connection connection = connectionService.getConnection(database)) {
+        String databaseName = operation.databaseName();
 
-            if (schema != null && !schema.isBlank()) {
+        // Never allow changes to the application's internal chat database.
+        if ("datamind_app".equalsIgnoreCase(databaseName)) {
+            log.warn("Blocked protected database operation for session: {}", sessionId);
+            return "Operation denied. The internal application database is protected.";
+        }
 
-                String safeSchema = schema.replace("\"", "\"\"");
+        try (Connection connection = connectionService.getConnection(databaseName)) {
 
-                // Set the selected schema as the search path for subsequent SQL statements.
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute(
+            if (operation.schemaName() != null && !operation.schemaName().isBlank()) {
+
+                // Escape quotes before setting the schema.
+                String safeSchema = operation.schemaName().replace("\"", "\"\"");
+
+                try (Statement schemaStatement = connection.createStatement()) {
+                    schemaStatement.execute(
                             "SET search_path TO \"" + safeSchema + "\""
                     );
                 }
             }
 
-            // Execute the SQL statement only after the user confirms the operation
             try (Statement statement = connection.createStatement()) {
-                statement.execute(sql);
+                statement.execute(operation.sql());
             }
 
-            return "SQL operation executed successfully on database: " + database;
+            log.info("Confirmed SQL operation executed for session: {}", sessionId);
+
+            return "SQL operation executed successfully.";
 
         } catch (Exception exception) {
+            log.error("SQL confirmation execution failed for session: {}", sessionId, exception);
             return "SQL execution failed: " + exception.getMessage();
         }
     }
 
-    public synchronized String cancel() {
+    public String cancel(String sessionId) {
 
-        if (pendingSql == null) {
-            return "No pending SQL operation found.";
+        if (sessionId == null || sessionId.isBlank()) {
+            return "Session ID is required.";
+        }
+        PendingSqlOperation removed = pendingOperations.remove(sessionId);
+
+        if (removed == null) {
+            return "No pending SQL operation found for this chat.";
         }
 
-        clearPendingQuery();
+        log.info("Pending SQL operation cancelled for session: {}", sessionId);
 
         return "SQL operation cancelled successfully.";
-    }
-
-    public synchronized void clearPendingQuery() {
-        pendingSql = null;
-        pendingDatabase = null;
-        pendingSchema = null;
     }
 }

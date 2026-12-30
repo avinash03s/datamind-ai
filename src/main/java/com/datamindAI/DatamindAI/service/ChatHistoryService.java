@@ -1,4 +1,3 @@
-
 package com.datamindAI.DatamindAI.service;
 
 import com.datamindAI.DatamindAI.entity.ChatConversation;
@@ -23,4 +22,8 @@ public interface ChatHistoryService {
     ChatConversation getConversationBySessionId(String sessionId, String userId);
 
     Optional<ChatConversation> findConversationBySessionId(String sessionId, String userId);
+
+    void updateConversationTitle(UUID conversationId, String userId, String title);
+
+    void deleteConversation(UUID conversationId, String userId);
 }

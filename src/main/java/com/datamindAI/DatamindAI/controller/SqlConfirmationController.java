@@ -3,7 +3,6 @@ package com.datamindAI.DatamindAI.controller;
 
 import com.datamindAI.DatamindAI.dto.SqlConfirmationRequest;
 import com.datamindAI.DatamindAI.service.DatabaseAgentService;
-import com.datamindAI.DatamindAI.service.SqlConfirmationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -14,7 +13,6 @@ import org.springframework.web.bind.annotation.*;
 public class SqlConfirmationController {
 
     private final DatabaseAgentService databaseAgentService;
-    private final SqlConfirmationService confirmationService;
 
     @PostMapping("/confirm")
     public ResponseEntity<String> confirm(@RequestBody SqlConfirmationRequest request) {
@@ -23,8 +21,8 @@ public class SqlConfirmationController {
     }
 
     @PostMapping("/cancel")
-    public ResponseEntity<String> cancel() {
-        String result = confirmationService.cancel();
+    public ResponseEntity<String> cancel(@RequestBody SqlConfirmationRequest request) {
+        String result = databaseAgentService.cancelSqlOperation("user", request.sessionId());
         return ResponseEntity.ok(result);
     }
 }

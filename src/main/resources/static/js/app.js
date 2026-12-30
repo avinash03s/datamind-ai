@@ -57,6 +57,13 @@ const nextPageButton =
 const pageInformation =
     document.getElementById("pageInformation");
 
+// File attachment elements
+const fileInput = document.getElementById("fileInput");
+const attachButton = document.getElementById("attachButton");
+const attachmentPreview =
+    document.getElementById("attachmentPreview");
+const uploadStatus = document.getElementById("uploadStatus");
+
 // ==========================================
 // 2. BACKEND CONFIGURATION
 // ==========================================
@@ -69,25 +76,41 @@ let currentConversation = [];
 let conversationStartedAt = null;
 let currentHistoryId = null;
 
-// ==========================================
-// CHAT HISTORY STORAGE CONFIGURATION
-// ==========================================
-
-// LOCAL STORAGE (OLD IMPLEMENTATION)
-//
-// Keep this key for future use.
-// If LocalStorage is required again, uncomment this
-// and switch the implementations in Section 12.
-//
-// const CHAT_HISTORY_KEY = "datamind-chat-history-v1";
-
 let confirmationPending = false;
 
-// Prevent multiple simultaneous chat requests
 let chatRequestInProgress = false;
 let sqlActionInProgress = false;
 
-// Database browser state
+// ==========================================
+// FILE UPLOAD CONFIGURATION
+// ==========================================
+
+let pendingImageAttachments = [];
+
+// Track all uploaded attachments for removal.
+let uploadedAttachments = [];
+
+let uploadInProgress = false;
+
+const MAX_DOCUMENT_SIZE = 25 * 1024 * 1024;
+const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+const MAX_IMAGES_PER_MESSAGE = 4;
+const MAX_TOTAL_IMAGE_SIZE = 15 * 1024 * 1024;
+
+const ALLOWED_EXTENSIONS = [
+    "pdf", "doc", "docx", "xls", "xlsx",
+    "ppt", "pptx", "csv", "sql", "json",
+    "xml", "txt", "png", "jpg", "jpeg", "webp"
+];
+
+const IMAGE_EXTENSIONS = [
+    "png", "jpg", "jpeg", "webp"
+];
+
+// ==========================================
+// DATABASE BROWSER STATE
+// ==========================================
+
 let selectedDatabase = null;
 let selectedTable = null;
 
@@ -122,6 +145,278 @@ themeButton.addEventListener("click", () => {
 // 4. CHAT MESSAGE UI
 // ==========================================
 
+// Safely create formatted AI responses without executing HTML or scripts.
+function renderMarkdown(container, markdown) {
+
+    const text = String(markdown || "").replace(/\r\n/g, "\n");
+    const lines = text.split("\n");
+
+    let index = 0;
+
+    function appendInline(parent, content) {
+
+        const pattern = /(`[^`]+`|\*\*[\s\S]+?\*\*|__[\s\S]+?__|\*[^*\n]+\*|_[^_\n]+_|~~[\s\S]+?~~)/g;
+
+        let lastIndex = 0;
+        let match;
+
+        while ((match = pattern.exec(content)) !== null) {
+
+            parent.appendChild(
+                document.createTextNode(content.slice(lastIndex, match.index))
+            );
+
+            const token = match[0];
+            let element;
+
+            if (token.startsWith("`")) {
+                element = document.createElement("code");
+                element.textContent = token.slice(1, -1);
+            } else if (token.startsWith("**") || token.startsWith("__")) {
+                element = document.createElement("strong");
+                element.textContent = token.slice(2, -2);
+            } else if (token.startsWith("~~")) {
+                element = document.createElement("del");
+                element.textContent = token.slice(2, -2);
+            } else {
+                element = document.createElement("em");
+                element.textContent = token.slice(1, -1);
+            }
+
+            parent.appendChild(element);
+            lastIndex = pattern.lastIndex;
+        }
+
+        parent.appendChild(
+            document.createTextNode(content.slice(lastIndex))
+        );
+    }
+
+    function isTableRow(line) {
+        return line.includes("|") && line.trim().startsWith("|");
+    }
+
+    function isTableSeparator(line) {
+        return /^\s*\|?[\s:|-]+\|?\s*$/.test(line) && line.includes("-");
+    }
+
+    function getTableCells(line) {
+        return line.trim()
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map(cell => cell.trim());
+    }
+
+    while (index < lines.length) {
+
+        const line = lines[index];
+
+        if (!line.trim()) {
+            index++;
+            continue;
+        }
+
+        // Code blocks
+        if (line.trim().startsWith("```")) {
+
+            const language = line.trim().slice(3).trim();
+            const codeLines = [];
+
+            index++;
+
+            while (
+                index < lines.length &&
+                !lines[index].trim().startsWith("```")
+            ) {
+                codeLines.push(lines[index]);
+                index++;
+            }
+
+            if (index < lines.length) {
+                index++;
+            }
+
+            const wrapper = document.createElement("div");
+            wrapper.className = "markdown-code-block";
+
+            const header = document.createElement("div");
+            header.className = "markdown-code-header";
+
+            const languageLabel = document.createElement("span");
+            languageLabel.textContent = language || "Code";
+
+            const copyButton = document.createElement("button");
+            copyButton.type = "button";
+            copyButton.className = "code-copy-button";
+            copyButton.textContent = "Copy";
+
+            const pre = document.createElement("pre");
+            const code = document.createElement("code");
+
+            code.textContent = codeLines.join("\n");
+
+            if (language) {
+                code.className = `language-${language}`;
+            }
+
+            copyButton.addEventListener("click", async () => {
+                try {
+                    await navigator.clipboard.writeText(code.textContent);
+                    copyButton.textContent = "Copied!";
+                    setTimeout(() => {
+                        copyButton.textContent = "Copy";
+                    }, 1500);
+                } catch (error) {
+                    copyButton.textContent = "Copy failed";
+                }
+            });
+
+            header.appendChild(languageLabel);
+            header.appendChild(copyButton);
+            pre.appendChild(code);
+            wrapper.appendChild(header);
+            wrapper.appendChild(pre);
+            container.appendChild(wrapper);
+
+            continue;
+        }
+
+        // Markdown tables
+        if (
+            isTableRow(line) &&
+            index + 1 < lines.length &&
+            isTableSeparator(lines[index + 1])
+        ) {
+
+            const headers = getTableCells(line);
+            const table = document.createElement("table");
+            table.className = "markdown-table";
+
+            const thead = document.createElement("thead");
+            const headerRow = document.createElement("tr");
+
+            headers.forEach(value => {
+                const th = document.createElement("th");
+                appendInline(th, value);
+                headerRow.appendChild(th);
+            });
+
+            thead.appendChild(headerRow);
+            table.appendChild(thead);
+
+            index += 2;
+
+            const tbody = document.createElement("tbody");
+
+            while (index < lines.length && isTableRow(lines[index])) {
+
+                const cells = getTableCells(lines[index]);
+                const row = document.createElement("tr");
+
+                headers.forEach((header, cellIndex) => {
+
+                    const td = document.createElement("td");
+
+                    appendInline(td, cells[cellIndex] || "");
+
+                    row.appendChild(td);
+                });
+
+                tbody.appendChild(row);
+                index++;
+            }
+
+            table.appendChild(tbody);
+
+            const tableWrapper = document.createElement("div");
+            tableWrapper.className = "markdown-table-wrapper";
+            tableWrapper.appendChild(table);
+
+            container.appendChild(tableWrapper);
+
+            continue;
+        }
+
+        // Headings
+        const heading = line.match(/^(#{1,6})\s+(.+)$/);
+
+        if (heading) {
+
+            const element = document.createElement(
+                `h${Math.min(heading[1].length, 4)}`
+            );
+
+            appendInline(element, heading[2]);
+
+            container.appendChild(element);
+            index++;
+
+            continue;
+        }
+
+        // Bullet lists
+        if (/^\s*[-*+]\s+/.test(line)) {
+
+            const list = document.createElement("ul");
+
+            while (
+                index < lines.length &&
+                /^\s*[-*+]\s+/.test(lines[index])
+            ) {
+
+                const item = document.createElement("li");
+
+                appendInline(
+                    item,
+                    lines[index].replace(/^\s*[-*+]\s+/, "")
+                );
+
+                list.appendChild(item);
+                index++;
+            }
+
+            container.appendChild(list);
+
+            continue;
+        }
+
+        // Numbered lists
+        if (/^\s*\d+[.)]\s+/.test(line)) {
+
+            const list = document.createElement("ol");
+
+            while (
+                index < lines.length &&
+                /^\s*\d+[.)]\s+/.test(lines[index])
+            ) {
+
+                const item = document.createElement("li");
+
+                appendInline(
+                    item,
+                    lines[index].replace(/^\s*\d+[.)]\s+/, "")
+                );
+
+                list.appendChild(item);
+                index++;
+            }
+
+            container.appendChild(list);
+
+            continue;
+        }
+
+        // Normal paragraphs
+        const paragraph = document.createElement("p");
+
+        appendInline(paragraph, line);
+
+        container.appendChild(paragraph);
+        index++;
+    }
+}
+
 function addMessage(message, sender, options = {}) {
 
     const messageElement = document.createElement("div");
@@ -131,7 +426,12 @@ function addMessage(message, sender, options = {}) {
         sender === "user" ? "user-message" : "ai-message"
     );
 
-    messageElement.textContent = message;
+    if (sender === "ai") {
+        messageElement.classList.add("markdown-content");
+        renderMarkdown(messageElement, message);
+    } else {
+        messageElement.textContent = String(message);
+    }
 
     chatMessages.appendChild(messageElement);
 
@@ -157,27 +457,7 @@ function addMessage(message, sender, options = {}) {
             message: String(message),
             time: new Date().toISOString()
         });
-
-        // ==========================================
-        // LOCAL STORAGE (OLD IMPLEMENTATION)
-        // ==========================================
-        //
-        // saveCurrentConversation();
-        //
-        // Future requirement:
-        // Uncomment this line when using LocalStorage.
-        //
-        // ==========================================
-
-        // ==========================================
-        // POSTGRESQL (CURRENT IMPLEMENTATION)
-        // ==========================================
-        // Messages are saved by DatabaseAgentService.
     }
-
-    requestAnimationFrame(() => {
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-    });
 
     return messageElement;
 }
@@ -207,14 +487,595 @@ function hideLoadingMessage() {
 }
 
 // ==========================================
-// 6. SEND MESSAGE TO SPRING BOOT
+// 6. INITIALIZE CONVERSATION
+// ==========================================
+
+// Create the conversation before uploading the first file.
+async function ensureConversationStarted() {
+
+    if (currentConversationId && currentSessionId) {
+        return;
+    }
+
+    const response = await fetch(
+        `${API_BASE_URL}/api/agent/conversation`,
+        {
+            method: "POST"
+        }
+    );
+
+    if (!response.ok) {
+        throw new Error(
+            `Unable to initialize conversation: ${response.status}`
+        );
+    }
+
+    const data = await response.json();
+
+    if (!data.conversationId || !data.sessionId) {
+        throw new Error("Conversation initialization returned incomplete IDs.");
+    }
+
+    currentConversationId = data.conversationId;
+    currentSessionId = data.sessionId;
+    currentHistoryId = data.conversationId;
+
+    conversationStartedAt = new Date().toISOString();
+
+    await loadChatHistory();
+}
+
+// ==========================================
+// 7. FILE ATTACHMENT UI
+// ==========================================
+
+attachButton.addEventListener("click", () => {
+
+    if (uploadInProgress || chatRequestInProgress) {
+        return;
+    }
+
+    fileInput.click();
+});
+
+function getFileExtension(fileName) {
+
+    const parts = fileName.split(".");
+
+    return parts.length > 1
+        ? parts.pop().toLowerCase()
+        : "";
+}
+
+function isImageFile(file) {
+
+    return IMAGE_EXTENSIONS.includes(
+        getFileExtension(file.name)
+    );
+}
+
+function getTotalPendingImageSize() {
+
+    return pendingImageAttachments.reduce(
+        (total, attachment) => total + attachment.sizeBytes,
+        0
+    );
+}
+
+function showUploadStatus(message, isError = false) {
+
+    if (!uploadStatus) {
+        return;
+    }
+
+    uploadStatus.textContent = message;
+
+    uploadStatus.classList.toggle("failed", isError);
+}
+
+// Create a preview with a remove button for every attachment.
+function createAttachmentPreview(file) {
+
+    const item = document.createElement("div");
+
+    item.className = "attachment-item";
+
+    const icon = document.createElement("span");
+
+    icon.className = "attachment-file-icon";
+    icon.textContent = isImageFile(file) ? "🖼️" : "📄";
+
+    const info = document.createElement("div");
+
+    info.className = "attachment-file-info";
+
+    const name = document.createElement("span");
+
+    name.className = "attachment-file-name";
+    name.textContent = file.name;
+    name.title = file.name;
+
+    const size = document.createElement("span");
+
+    size.className = "attachment-file-size";
+    size.textContent = formatFileSize(file.size);
+
+    const status = document.createElement("span");
+
+    status.className = "attachment-status";
+    status.textContent = "Uploading...";
+
+    const removeButton = document.createElement("button");
+
+    removeButton.type = "button";
+    removeButton.className = "attachment-remove-button";
+    removeButton.textContent = "×";
+    removeButton.title = "Remove attachment";
+    removeButton.setAttribute(
+        "aria-label",
+        `Remove ${file.name}`
+    );
+
+    info.appendChild(name);
+    info.appendChild(size);
+    info.appendChild(status);
+
+    item.appendChild(icon);
+    item.appendChild(info);
+    item.appendChild(removeButton);
+
+    attachmentPreview.appendChild(item);
+
+    return {
+        item,
+        status,
+        removeButton
+    };
+}
+
+function formatFileSize(bytes) {
+
+    if (bytes < 1024) {
+        return `${bytes} B`;
+    }
+
+    if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+// ==========================================
+// 8. VALIDATE AND UPLOAD FILES
+// ==========================================
+
+fileInput.addEventListener("change", async () => {
+
+    const files = Array.from(fileInput.files || []);
+
+    fileInput.value = "";
+
+    if (!files.length) {
+        return;
+    }
+
+    if (uploadInProgress || chatRequestInProgress) {
+        showUploadStatus("Please wait until the current operation finishes.", true);
+        return;
+    }
+
+    uploadInProgress = true;
+    attachButton.disabled = true;
+
+    try {
+
+        await ensureConversationStarted();
+
+        for (const file of files) {
+
+            const extension = getFileExtension(file.name);
+
+            if (!ALLOWED_EXTENSIONS.includes(extension)) {
+                showUploadStatus(
+                    `Unsupported file type: ${file.name}`,
+                    true
+                );
+                continue;
+            }
+
+            if (file.size <= 0) {
+                showUploadStatus(
+                    `${file.name} is empty.`,
+                    true
+                );
+                continue;
+            }
+
+            const imageFile = isImageFile(file);
+
+            if (imageFile && file.size > MAX_IMAGE_SIZE) {
+                showUploadStatus(
+                    `${file.name} exceeds the 10 MB image limit.`,
+                    true
+                );
+                continue;
+            }
+
+            if (!imageFile && file.size > MAX_DOCUMENT_SIZE) {
+                showUploadStatus(
+                    `${file.name} exceeds the 25 MB file limit.`,
+                    true
+                );
+                continue;
+            }
+
+            if (imageFile) {
+
+                if (pendingImageAttachments.length >= MAX_IMAGES_PER_MESSAGE) {
+                    showUploadStatus(
+                        "Maximum 4 images are allowed per message.",
+                        true
+                    );
+                    continue;
+                }
+
+                if (
+                    getTotalPendingImageSize() + file.size >
+                    MAX_TOTAL_IMAGE_SIZE
+                ) {
+                    showUploadStatus(
+                        "Total image size cannot exceed 15 MB per message.",
+                        true
+                    );
+                    continue;
+                }
+            }
+
+            await uploadSingleFile(file);
+        }
+
+    } catch (error) {
+
+        console.error("File upload error:", error);
+
+        showUploadStatus(
+            error.message || "Unable to upload files.",
+            true
+        );
+
+    } finally {
+
+        uploadInProgress = false;
+        attachButton.disabled = false;
+    }
+});
+
+// ==========================================
+// PASTE IMAGE AND DOCUMENT FROM CLIPBOARD
+// ==========================================
+
+// Reuse the existing file upload flow for clipboard files.
+messageInput.addEventListener("paste", (event) => {
+
+    const clipboardData = event.clipboardData;
+
+    if (!clipboardData) {
+        return;
+    }
+
+    // Normal text copy-paste should continue working.
+    const clipboardFiles = Array.from(clipboardData.files || []);
+
+    const clipboardItems = Array.from(
+        clipboardData.items || []
+    );
+
+    // Some browsers expose pasted files through items instead of files.
+    const itemFiles = clipboardItems
+        .filter(item => item.kind === "file")
+        .map(item => item.getAsFile())
+        .filter(Boolean);
+
+    const pastedFiles = [
+        ...clipboardFiles,
+        ...itemFiles
+    ];
+
+    // Remove duplicate file references.
+    const uniqueFiles = pastedFiles.filter(
+        (file, index, files) =>
+            files.findIndex(existing =>
+                existing === file ||
+                (
+                    existing.name === file.name &&
+                    existing.size === file.size &&
+                    existing.type === file.type
+                )
+            ) === index
+    );
+
+    if (uniqueFiles.length === 0) {
+        return;
+    }
+
+    event.preventDefault();
+
+    if (uploadInProgress || chatRequestInProgress) {
+        showUploadStatus(
+            "Please wait until the current operation finishes.",
+            true
+        );
+        return;
+    }
+
+    const transfer = new DataTransfer();
+
+    uniqueFiles.forEach((file, index) => {
+
+        let uploadFile = file;
+
+        // Clipboard screenshots may not have a filename.
+        if (!file.name && file.type.startsWith("image/")) {
+
+            const extension = file.type.split("/")[1] || "png";
+
+            uploadFile = new File(
+                [file],
+                `pasted-screenshot-${Date.now()}-${index + 1}.${extension}`,
+                { type: file.type }
+            );
+        }
+
+        transfer.items.add(uploadFile);
+    });
+
+    // Existing change handler performs validation and backend upload.
+    fileInput.files = transfer.files;
+
+    fileInput.dispatchEvent(
+        new Event("change", { bubbles: true })
+    );
+});
+
+// ==========================================
+// 9. UPLOAD SINGLE FILE TO BACKEND
+// ==========================================
+
+async function uploadSingleFile(file) {
+
+    const preview = createAttachmentPreview(file);
+
+    const formData = new FormData();
+
+    formData.append("conversationId", currentConversationId);
+    formData.append("sessionId", currentSessionId);
+    formData.append("file", file);
+
+    try {
+
+        const response = await fetch(
+            `${API_BASE_URL}/api/agent/files/upload`,
+            {
+                method: "POST",
+                body: formData
+            }
+        );
+
+        const responseText = await response.text();
+
+        let data = {};
+
+        if (responseText) {
+
+            try {
+                data = JSON.parse(responseText);
+            } catch (error) {
+                throw new Error(responseText);
+            }
+        }
+
+        if (!response.ok) {
+            throw new Error(
+                data.message || data.error || `Upload failed: ${response.status}`
+            );
+        }
+
+        if (!data.attachmentId) {
+            throw new Error("Upload response did not contain an attachment ID.");
+        }
+
+        const status = String(data.status || "").toUpperCase();
+
+        // Keep the uploaded attachment available for removal.
+        const attachment = {
+            attachmentId: data.attachmentId,
+            conversationId: data.conversationId || currentConversationId,
+            fileName: file.name,
+            sizeBytes: file.size,
+            isImage: isImageFile(file),
+            previewElement: preview.item,
+            statusElement: preview.status,
+            removeButton: preview.removeButton
+        };
+
+        uploadedAttachments.push(attachment);
+
+        if (status !== "READY") {
+
+            preview.status.textContent = status || "Processing failed";
+            preview.status.classList.add("failed");
+
+            showUploadStatus(
+                `${file.name}: ${status || "Upload not ready"}`,
+                true
+            );
+
+        } else {
+
+            preview.status.textContent = "Uploaded";
+
+            // Images are included in the next chat request.
+            // Documents are loaded automatically by FileContextService.
+            if (isImageFile(file)) {
+
+                pendingImageAttachments.push({
+                    attachmentId: data.attachmentId,
+                    fileName: file.name,
+                    sizeBytes: file.size
+                });
+            }
+
+            showUploadStatus(`${file.name} uploaded successfully.`);
+        }
+
+        // Remove button becomes active after upload finishes.
+        preview.removeButton.addEventListener("click", () => {
+            deleteUploadedAttachment(attachment);
+        });
+
+    } catch (error) {
+
+        preview.status.textContent = "Failed";
+        preview.status.classList.add("failed");
+
+        showUploadStatus(
+            `${file.name}: ${error.message}`,
+            true
+        );
+
+        console.error("File upload failed:", error);
+    }
+}
+
+// ==========================================
+// REMOVE UPLOADED ATTACHMENT
+// ==========================================
+
+async function deleteUploadedAttachment(attachment) {
+
+    if (!attachment || !attachment.attachmentId) {
+        return;
+    }
+
+    if (uploadInProgress || chatRequestInProgress || sqlActionInProgress) {
+        showUploadStatus(
+            "Please wait until the current operation finishes.",
+            true
+        );
+        return;
+    }
+
+    // Prevent deleting an attachment from another conversation.
+    if (
+        !currentConversationId ||
+        currentConversationId !== attachment.conversationId
+    ) {
+
+        showUploadStatus(
+            "This attachment does not belong to the current conversation.",
+            true
+        );
+
+        return;
+    }
+
+    const removeButton = attachment.removeButton;
+
+    removeButton.disabled = true;
+    removeButton.textContent = "...";
+
+    try {
+
+        const response = await fetch(
+            `${API_BASE_URL}/api/agent/files/` +
+            `${encodeURIComponent(attachment.attachmentId)}` +
+            `?conversationId=${encodeURIComponent(currentConversationId)}`,
+            {
+                method: "DELETE"
+            }
+        );
+
+        if (!response.ok) {
+
+            const errorText = await response.text();
+
+            throw new Error(
+                errorText || `Unable to remove attachment: ${response.status}`
+            );
+        }
+
+        // Remove the image ID so it cannot be sent in the next chat request.
+        pendingImageAttachments =
+            pendingImageAttachments.filter(
+                item => item.attachmentId !== attachment.attachmentId
+            );
+
+        // Remove the attachment from local tracking.
+        uploadedAttachments =
+            uploadedAttachments.filter(
+                item => item.attachmentId !== attachment.attachmentId
+            );
+
+        attachment.previewElement.remove();
+
+        showUploadStatus(
+            `${attachment.fileName} removed successfully.`
+        );
+
+        console.log(
+            "Attachment removed:",
+            attachment.attachmentId
+        );
+
+    } catch (error) {
+
+        console.error("Attachment deletion error:", error);
+
+        showUploadStatus(
+            `Unable to remove ${attachment.fileName}: ${error.message}`,
+            true
+        );
+
+        // Keep the preview so the user can retry deletion.
+        removeButton.disabled = false;
+        removeButton.textContent = "×";
+    }
+}
+
+// ==========================================
+// 10. CLEAR PENDING IMAGE ATTACHMENTS
+// ==========================================
+
+function clearPendingImageAttachments() {
+
+    pendingImageAttachments = [];
+    uploadedAttachments = [];
+
+    if (attachmentPreview) {
+        attachmentPreview.innerHTML = "";
+    }
+
+    showUploadStatus("");
+}
+
+// ==========================================
+// 11. SEND MESSAGE TO SPRING BOOT
 // ==========================================
 
 async function sendMessage() {
 
     const message = messageInput.value.trim();
 
-    if (!message) {
+    const imageAttachmentIds =
+        pendingImageAttachments.map(item => item.attachmentId);
+
+    if (!message && imageAttachmentIds.length === 0) {
+        return;
+    }
+
+    if (uploadInProgress) {
+        showUploadStatus("Please wait until file upload finishes.", true);
         return;
     }
 
@@ -239,7 +1100,10 @@ async function sendMessage() {
     chatArea.classList.add("chat-started");
     welcomeSection.style.display = "none";
 
-    addMessage(message, "user");
+    const messageToSend =
+        message || "Please analyze the attached image.";
+
+    addMessage(messageToSend, "user");
 
     messageInput.value = "";
 
@@ -257,9 +1121,10 @@ async function sendMessage() {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    message: message,
+                    message: messageToSend,
                     sessionId: currentSessionId,
-                    conversationId: currentConversationId
+                    conversationId: currentConversationId,
+                    attachmentIds: imageAttachmentIds
                 })
             }
         );
@@ -270,7 +1135,6 @@ async function sendMessage() {
 
         const data = await response.json();
 
-        // Preserve the current ADK session and conversation.
         currentSessionId = data.sessionId || currentSessionId;
 
         currentConversationId =
@@ -283,7 +1147,8 @@ async function sendMessage() {
             "ai"
         );
 
-        // Show confirmation buttons when the agent requests confirmation.
+        clearPendingImageAttachments();
+
         if (data.confirmationRequired) {
 
             confirmationPending = true;
@@ -291,7 +1156,6 @@ async function sendMessage() {
             showConfirmationButtons();
         }
 
-        // Refresh history from PostgreSQL.
         await loadChatHistory();
 
     } catch (error) {
@@ -318,12 +1182,11 @@ async function sendMessage() {
 }
 
 // ==========================================
-// 7. SQL CONFIRMATION BUTTONS
+// 12. SQL CONFIRMATION BUTTONS
 // ==========================================
 
 function showConfirmationButtons() {
 
-    // Avoid displaying duplicate confirmation buttons.
     if (document.querySelector(".sql-action-container")) {
         return;
     }
@@ -387,7 +1250,7 @@ function showConfirmationButtons() {
 }
 
 // ==========================================
-// 8. CONFIRM OR CANCEL SQL API
+// 13. CONFIRM OR CANCEL SQL API
 // ==========================================
 
 async function handleSqlAction(endpoint, actionContainer) {
@@ -408,30 +1271,23 @@ async function handleSqlAction(endpoint, actionContainer) {
 
     try {
 
-        const requestOptions = {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            }
-        };
-
-        // Confirmation requires the current ADK session ID.
-        if (isConfirmation) {
-
-            if (!currentSessionId) {
-                throw new Error(
-                    "Current ADK session ID is missing. Start a new conversation."
-                );
-            }
-
-            requestOptions.body = JSON.stringify({
-                sessionId: currentSessionId
-            });
+        if (!currentSessionId) {
+            throw new Error(
+                "Current ADK session ID is missing. Start a new conversation."
+            );
         }
 
         const response = await fetch(
             `${API_BASE_URL}${endpoint}`,
-            requestOptions
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    sessionId: currentSessionId
+                })
+            }
         );
 
         if (!response.ok) {
@@ -440,7 +1296,6 @@ async function handleSqlAction(endpoint, actionContainer) {
 
         const result = await response.text();
 
-        // Display the backend's actual confirmation/cancellation response.
         actionContainer.remove();
 
         addMessage(
@@ -448,7 +1303,6 @@ async function handleSqlAction(endpoint, actionContainer) {
             "ai"
         );
 
-        // The confirmation/cancellation request was processed.
         confirmationPending = false;
 
         console.log(
@@ -457,7 +1311,6 @@ async function handleSqlAction(endpoint, actionContainer) {
                 : "SQL cancellation processed."
         );
 
-        // Refresh the conversation list.
         await loadChatHistory();
 
     } catch (error) {
@@ -469,8 +1322,6 @@ async function handleSqlAction(endpoint, actionContainer) {
             "ai"
         );
 
-        // Keep the pending state if the request failed.
-        // Allow the user to retry or cancel.
         if (confirmButton) {
             confirmButton.disabled = false;
         }
@@ -486,14 +1337,10 @@ async function handleSqlAction(endpoint, actionContainer) {
 }
 
 // ==========================================
-// 9. SEND BUTTON CLICK
+// 14. SEND BUTTON AND ENTER KEY
 // ==========================================
 
 sendButton.addEventListener("click", sendMessage);
-
-// ==========================================
-// 10. ENTER KEY FUNCTIONALITY
-// ==========================================
 
 messageInput.addEventListener("keydown", (event) => {
 
@@ -506,7 +1353,7 @@ messageInput.addEventListener("keydown", (event) => {
 });
 
 // ==========================================
-// 11. VIEW SWITCHING
+// 15. VIEW SWITCHING
 // ==========================================
 
 function showChatView() {
@@ -534,178 +1381,9 @@ function showDatabaseBrowser() {
 }
 
 // ==========================================
-// 12. CHAT HISTORY
+// 16. CHAT HISTORY
 // ==========================================
 
-
-// ==================================================
-// OPTION 1: LOCAL STORAGE IMPLEMENTATION (OLD)
-// ==================================================
-//
-// Original LocalStorage code is preserved here.
-// To switch back to LocalStorage:
-// 1. Comment out OPTION 2.
-// 2. Uncomment this complete section.
-// 3. Uncomment saveCurrentConversation() in addMessage().
-// 4. Switch the New Chat history handling accordingly.
-//
-
-/*
-
-function readChatHistory() {
-
-    try {
-
-        return JSON.parse(
-            localStorage.getItem(CHAT_HISTORY_KEY) || "[]"
-        );
-
-    } catch (error) {
-
-        console.warn("Unable to read chat history", error);
-
-        return [];
-    }
-}
-
-function saveCurrentConversation() {
-
-    if (!currentConversation.length) {
-        return;
-    }
-
-    const history = readChatHistory();
-
-    const id =
-        currentHistoryId ||
-        currentSessionId ||
-        (conversationStartedAt || new Date().toISOString());
-
-    const existingIndex = history.findIndex(
-        item => item.id === id
-    );
-
-    const entry = {
-        id,
-        title: (
-            currentConversation.find(
-                message => message.sender === "user"
-            )?.message || "New conversation"
-        ).slice(0, 48),
-        updatedAt: new Date().toISOString(),
-        messages: currentConversation
-    };
-
-    if (existingIndex >= 0) {
-        history[existingIndex] = entry;
-    } else {
-        history.unshift(entry);
-    }
-
-    localStorage.setItem(
-        CHAT_HISTORY_KEY,
-        JSON.stringify(history.slice(0, 40))
-    );
-
-    renderChatHistory();
-}
-
-function renderChatHistory() {
-
-    if (!chatHistoryList) {
-        return;
-    }
-
-    const history = readChatHistory();
-
-    chatHistoryList.innerHTML = "";
-
-    if (!history.length) {
-
-        const empty = document.createElement("p");
-
-        empty.className = "database-placeholder";
-        empty.textContent = "No conversations yet.";
-
-        chatHistoryList.appendChild(empty);
-
-        return;
-    }
-
-    history.forEach(item => {
-
-        const button = document.createElement("button");
-
-        button.type = "button";
-        button.className = "history-item";
-
-        button.textContent = item.title || "Conversation";
-        button.title = item.title || "Conversation";
-
-        button.addEventListener("click", () => {
-            openSavedConversation(item.id);
-        });
-
-        chatHistoryList.appendChild(button);
-    });
-}
-
-function openSavedConversation(id) {
-
-    const item = readChatHistory().find(
-        entry => entry.id === id
-    );
-
-    if (!item) {
-        return;
-    }
-
-    showChatView();
-
-    chatArea.classList.add("chat-started");
-
-    chatMessages.innerHTML = "";
-
-    welcomeSection.style.display = "none";
-
-    // Local browser history does not restore the ADK session.
-    currentSessionId = null;
-    currentConversationId = null;
-
-    currentHistoryId = item.id;
-
-    currentConversation = Array.isArray(item.messages)
-        ? [...item.messages]
-        : [];
-
-    conversationStartedAt =
-        item.updatedAt || new Date().toISOString();
-
-    confirmationPending = false;
-
-    currentConversation.forEach(message => {
-
-        addMessage(
-            message.message,
-            message.sender,
-            { skipHistory: true }
-        );
-    });
-
-    closeSidebarSections();
-}
-
-renderChatHistory();
-
-*/
-
-
-// ==================================================
-// OPTION 2: POSTGRESQL IMPLEMENTATION (CURRENT)
-// ==================================================
-
-
-// Fetch latest 15 conversations from Spring Boot.
 async function loadChatHistory() {
 
     if (!chatHistoryList) {
@@ -749,8 +1427,6 @@ async function loadChatHistory() {
     }
 }
 
-
-// Render conversations returned by PostgreSQL.
 function renderChatHistory(history) {
 
     if (!chatHistoryList) {
@@ -781,7 +1457,6 @@ function renderChatHistory(history) {
         button.textContent = conversation.title || "Conversation";
         button.title = conversation.title || "Conversation";
 
-        // Highlight the currently active conversation.
         if (
             currentConversationId &&
             conversation.id === currentConversationId
@@ -790,7 +1465,6 @@ function renderChatHistory(history) {
         }
 
         button.addEventListener("click", () => {
-
             openSavedConversation(conversation.id);
         });
 
@@ -798,15 +1472,21 @@ function renderChatHistory(history) {
     });
 }
 
+// ==========================================
+// 17. OPEN SAVED CONVERSATION
+// ==========================================
 
-// Open selected conversation and fetch its messages.
 async function openSavedConversation(conversationId) {
 
     if (!conversationId) {
         return;
     }
 
-    if (chatRequestInProgress || sqlActionInProgress) {
+    if (
+        chatRequestInProgress ||
+        sqlActionInProgress ||
+        uploadInProgress
+    ) {
         return;
     }
 
@@ -827,7 +1507,6 @@ async function openSavedConversation(conversationId) {
 
         const messages = await response.json();
 
-        // Retrieve selected conversation details.
         const historyResponse = await fetch(
             `${API_BASE_URL}/api/chat-history`,
             {
@@ -857,10 +1536,7 @@ async function openSavedConversation(conversationId) {
 
         welcomeSection.style.display = "none";
 
-        // Restore PostgreSQL conversation ID.
         currentConversationId = selectedConversation.id;
-
-        // Restore original ADK session ID.
         currentSessionId = selectedConversation.adkSessionId;
 
         currentHistoryId = selectedConversation.id;
@@ -870,9 +1546,10 @@ async function openSavedConversation(conversationId) {
 
         confirmationPending = false;
 
+        clearPendingImageAttachments();
+
         currentConversation = [];
 
-        // Restore all messages in their original order.
         messages.forEach(message => {
 
             const sender =
@@ -910,9 +1587,8 @@ async function openSavedConversation(conversationId) {
     }
 }
 
-
 // ==========================================
-// SIDEBAR SECTION MANAGEMENT
+// 18. SIDEBAR SECTION MANAGEMENT
 // ==========================================
 
 function closeSidebarSections() {
@@ -950,9 +1626,8 @@ function closeSidebarSections() {
     }
 }
 
-
 // ==========================================
-// CHAT HISTORY SIDEBAR BUTTON
+// 19. CHAT HISTORY SIDEBAR BUTTON
 // ==========================================
 
 if (chatHistoryButton && chatHistoryContainer) {
@@ -978,33 +1653,23 @@ if (chatHistoryButton && chatHistoryContainer) {
     });
 }
 
-
 // ==========================================
-// INITIAL CHAT HISTORY LOAD
+// 20. INITIAL CHAT HISTORY LOAD
 // ==========================================
 
 loadChatHistory();
 
-
 // ==========================================
-// 13. NEW CHAT FUNCTIONALITY
+// 21. NEW CHAT FUNCTIONALITY
 // ==========================================
 
 newChatButton.addEventListener("click", () => {
 
-    showChatView();
+    if (chatRequestInProgress || sqlActionInProgress || uploadInProgress) {
+        return;
+    }
 
-    // ==========================================
-    // LOCAL STORAGE (OLD IMPLEMENTATION)
-    // ==========================================
-    //
-    // if (currentConversation.length) {
-    //     saveCurrentConversation();
-    // }
-    //
-    // Uncomment this when switching back to LocalStorage.
-    //
-    // ==========================================
+    showChatView();
 
     chatMessages.innerHTML = "";
 
@@ -1028,16 +1693,13 @@ newChatButton.addEventListener("click", () => {
 
     confirmationPending = false;
 
-    chatRequestInProgress = false;
-    sqlActionInProgress = false;
+    clearPendingImageAttachments();
 
-    // PostgreSQL:
-    // Previous conversations remain saved in the database.
     loadChatHistory();
 });
 
 // ==========================================
-// 14. SIDEBAR MENU
+// 22. SIDEBAR MENU
 // ==========================================
 
 menuButton.addEventListener("click", () => {
@@ -1047,7 +1709,7 @@ menuButton.addEventListener("click", () => {
 });
 
 // ==========================================
-// 15. LOAD DATABASES
+// 23. LOAD DATABASES
 // ==========================================
 
 databasesButton.addEventListener("click", async () => {
@@ -1074,7 +1736,6 @@ databasesButton.addEventListener("click", async () => {
     const loadingMessage = document.createElement("p");
 
     loadingMessage.classList.add("database-placeholder");
-
     loadingMessage.textContent = "Loading databases...";
 
     databaseList.appendChild(loadingMessage);
@@ -1104,7 +1765,6 @@ databasesButton.addEventListener("click", async () => {
             const emptyMessage = document.createElement("p");
 
             emptyMessage.classList.add("database-placeholder");
-
             emptyMessage.textContent = "No databases found.";
 
             databaseList.appendChild(emptyMessage);
@@ -1131,19 +1791,16 @@ databasesButton.addEventListener("click", async () => {
             const databaseItem = document.createElement("button");
 
             databaseItem.classList.add("database-item");
-
             databaseItem.type = "button";
 
             const icon = document.createElement("span");
 
             icon.classList.add("database-item-icon");
-
             icon.textContent = "🗄️";
 
             const name = document.createElement("span");
 
             name.classList.add("database-item-name");
-
             name.textContent = databaseName;
 
             databaseItem.appendChild(icon);
@@ -1175,7 +1832,6 @@ databasesButton.addEventListener("click", async () => {
         const errorMessage = document.createElement("p");
 
         errorMessage.classList.add("database-placeholder");
-
         errorMessage.textContent =
             "Unable to load databases. Please try again.";
 
@@ -1188,7 +1844,7 @@ databasesButton.addEventListener("click", async () => {
 });
 
 // ==========================================
-// 16. OPEN SELECTED DATABASE
+// 24. OPEN SELECTED DATABASE
 // ==========================================
 
 async function openDatabase(databaseName) {
@@ -1202,7 +1858,6 @@ async function openDatabase(databaseName) {
     showDatabaseBrowser();
 
     browserTitle.textContent = databaseName;
-
     browserSubtitle.textContent = "Database Explorer";
 
     tableList.innerHTML = "";
@@ -1210,13 +1865,11 @@ async function openDatabase(databaseName) {
     const loadingMessage = document.createElement("p");
 
     loadingMessage.classList.add("browser-loading");
-
     loadingMessage.textContent = "Loading tables...";
 
     tableList.appendChild(loadingMessage);
 
     selectedTableName.textContent = "No table selected";
-
     tableRecordCount.textContent = "Select a table to view records.";
 
     dataGrid.innerHTML = `
@@ -1273,13 +1926,11 @@ async function openDatabase(databaseName) {
             const tableButton = document.createElement("button");
 
             tableButton.type = "button";
-
             tableButton.classList.add("table-list-item");
 
             const icon = document.createElement("span");
 
             icon.classList.add("table-list-item-icon");
-
             icon.textContent = "▦";
 
             const name = document.createElement("span");
@@ -1315,7 +1966,7 @@ async function openDatabase(databaseName) {
 }
 
 // ==========================================
-// 17. SHOW TABLE LIST MESSAGE
+// 25. SHOW TABLE LIST MESSAGE
 // ==========================================
 
 function showTableListMessage(message) {
@@ -1325,14 +1976,13 @@ function showTableListMessage(message) {
     const messageElement = document.createElement("p");
 
     messageElement.classList.add("browser-empty-state");
-
     messageElement.textContent = message;
 
     tableList.appendChild(messageElement);
 }
 
 // ==========================================
-// 18. OPEN TABLE AND LOAD RECORDS
+// 26. OPEN TABLE AND LOAD RECORDS
 // ==========================================
 
 async function openTable(tableName, page = 0) {
@@ -1346,7 +1996,6 @@ async function openTable(tableName, page = 0) {
     currentPage = page;
 
     selectedTableName.textContent = tableName;
-
     tableRecordCount.textContent = "Loading records...";
 
     dataGrid.innerHTML = `
@@ -1398,17 +2047,15 @@ async function openTable(tableName, page = 0) {
 }
 
 // ==========================================
-// 19. RENDER TABLE DATA
+// 27. RENDER TABLE DATA
 // ==========================================
 
 function renderTableData(tableData) {
 
     const columns = tableData.columns || [];
-
     const rows = tableData.rows || [];
 
     totalRows = Number(tableData.totalRows || 0);
-
     totalPages = Math.ceil(totalRows / pageSize);
 
     const actualPage = Number(
@@ -1419,14 +2066,11 @@ function renderTableData(tableData) {
 
     currentPage = actualPage;
 
-    tableRecordCount.textContent =
-        `${totalRows} records`;
+    tableRecordCount.textContent = `${totalRows} records`;
 
     dataGrid.innerHTML = "";
 
-    // TABLE HEADER
     const thead = document.createElement("thead");
-
     const headerRow = document.createElement("tr");
 
     const numberHeader = document.createElement("th");
@@ -1466,33 +2110,26 @@ function renderTableData(tableData) {
             `${columnType}${isPrimaryKey ? " • PRIMARY KEY" : ""}`;
 
         th.appendChild(nameElement);
-
         th.appendChild(typeElement);
 
         headerRow.appendChild(th);
     });
 
     thead.appendChild(headerRow);
-
     dataGrid.appendChild(thead);
 
-    // TABLE BODY
     const tbody = document.createElement("tbody");
 
     if (rows.length === 0) {
 
         const emptyRow = document.createElement("tr");
-
         const emptyCell = document.createElement("td");
 
         emptyCell.colSpan = Math.max(columns.length + 1, 1);
-
         emptyCell.classList.add("browser-empty-state");
-
         emptyCell.textContent = "No records found in this table.";
 
         emptyRow.appendChild(emptyCell);
-
         tbody.appendChild(emptyRow);
 
     } else {
@@ -1535,7 +2172,6 @@ function renderTableData(tableData) {
                 if (value === null || value === undefined) {
 
                     td.textContent = "NULL";
-
                     td.classList.add("column-type");
 
                 } else if (typeof value === "object") {
@@ -1560,7 +2196,7 @@ function renderTableData(tableData) {
 }
 
 // ==========================================
-// 20. PAGINATION
+// 28. PAGINATION
 // ==========================================
 
 function updatePagination() {
@@ -1580,7 +2216,6 @@ function updatePagination() {
 previousPageButton.addEventListener("click", async () => {
 
     if (currentPage > 0 && selectedTable) {
-
         await openTable(selectedTable, currentPage - 1);
     }
 });
@@ -1588,13 +2223,12 @@ previousPageButton.addEventListener("click", async () => {
 nextPageButton.addEventListener("click", async () => {
 
     if (currentPage < totalPages - 1 && selectedTable) {
-
         await openTable(selectedTable, currentPage + 1);
     }
 });
 
 // ==========================================
-// 21. REFRESH SELECTED TABLE
+// 29. REFRESH SELECTED TABLE
 // ==========================================
 
 refreshTableButton.addEventListener("click", async () => {
@@ -1610,16 +2244,17 @@ refreshTableButton.addEventListener("click", async () => {
 });
 
 // ==========================================
-// 22. BACK TO CHAT
+// 30. BACK TO CHAT
 // ==========================================
 
 backToChatButton.addEventListener("click", () => {
 
     showChatView();
+
 });
 
 // ==========================================
-// 23. SETTINGS MENU
+// 31. SETTINGS MENU
 // ==========================================
 
 const settingsSubmenu =
@@ -1648,7 +2283,7 @@ settingsButton.addEventListener("click", () => {
 });
 
 // ==========================================
-// 24. DATABASE CONNECTION STATUS
+// 32. DATABASE CONNECTION STATUS
 // ==========================================
 
 function updateDatabaseConnectionStatus(connected) {
@@ -1667,11 +2302,9 @@ function updateDatabaseConnectionStatus(connected) {
         connected ? "● Connected" : "● Disconnected";
 
     statusElement.classList.toggle("connected-status", connected);
-
     statusElement.classList.toggle("disconnected-status", !connected);
 
     dotElement.classList.toggle("connected-dot", connected);
-
     dotElement.classList.toggle("disconnected-dot", !connected);
 
     dotElement.setAttribute(
@@ -1800,7 +2433,7 @@ async function checkDatabaseConnection() {
 }
 
 // ==========================================
-// 25. INITIALIZE APPLICATION
+// 33. INITIALIZE APPLICATION
 // ==========================================
 
 checkDatabaseConnection();
