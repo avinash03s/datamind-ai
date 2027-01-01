@@ -57,6 +57,9 @@ const nextPageButton =
 const pageInformation =
     document.getElementById("pageInformation");
 
+const settingsSubmenu =
+    document.getElementById("settingsSubmenu");
+
 // ==========================================
 // 2. BACKEND CONFIGURATION
 // ==========================================
@@ -69,21 +72,8 @@ let currentConversation = [];
 let conversationStartedAt = null;
 let currentHistoryId = null;
 
-// ==========================================
-// CHAT HISTORY STORAGE CONFIGURATION
-// ==========================================
-
-// LOCAL STORAGE (OLD IMPLEMENTATION)
-//
-// Keep this key for future use.
-// If LocalStorage is required again, uncomment this
-// and switch the implementations in Section 12.
-//
-// const CHAT_HISTORY_KEY = "datamind-chat-history-v1";
-
 let confirmationPending = false;
 
-// Prevent multiple simultaneous chat requests
 let chatRequestInProgress = false;
 let sqlActionInProgress = false;
 
@@ -107,16 +97,19 @@ if (savedTheme === "dark") {
     document.body.classList.add("dark-theme");
 }
 
-themeButton.addEventListener("click", () => {
+if (themeButton) {
 
-    document.body.classList.toggle("dark-theme");
+    themeButton.addEventListener("click", () => {
 
-    const theme = document.body.classList.contains("dark-theme")
-        ? "dark"
-        : "light";
+        document.body.classList.toggle("dark-theme");
 
-    localStorage.setItem("datamind-theme", theme);
-});
+        const theme = document.body.classList.contains("dark-theme")
+            ? "dark"
+            : "light";
+
+        localStorage.setItem("datamind-theme", theme);
+    });
+}
 
 // ==========================================
 // 4. CHAT MESSAGE UI
@@ -131,52 +124,38 @@ function addMessage(message, sender, options = {}) {
         sender === "user" ? "user-message" : "ai-message"
     );
 
-    messageElement.textContent = message;
+    messageElement.textContent = String(message);
 
     chatMessages.appendChild(messageElement);
 
-    requestAnimationFrame(() => {
-        chatMessages.scrollTo({
-            top: chatMessages.scrollHeight,
-            behavior: "smooth"
-        });
-    });
-
-    if (!options.skipHistory && (sender === "user" || sender === "ai")) {
+    if (
+        !options.skipHistory &&
+        (sender === "user" || sender === "ai")
+    ) {
 
         if (!conversationStartedAt) {
             conversationStartedAt = new Date().toISOString();
         }
 
         if (!currentHistoryId) {
-            currentHistoryId = currentSessionId || conversationStartedAt;
+            currentHistoryId =
+                currentSessionId || conversationStartedAt;
         }
 
         currentConversation.push({
-            sender,
+            sender: sender,
             message: String(message),
             time: new Date().toISOString()
         });
-
-        // ==========================================
-        // LOCAL STORAGE (OLD IMPLEMENTATION)
-        // ==========================================
-        //
-        // saveCurrentConversation();
-        //
-        // Future requirement:
-        // Uncomment this line when using LocalStorage.
-        //
-        // ==========================================
-
-        // ==========================================
-        // POSTGRESQL (CURRENT IMPLEMENTATION)
-        // ==========================================
-        // Messages are saved by DatabaseAgentService.
     }
 
     requestAnimationFrame(() => {
-        chatMessages.scrollTop = chatMessages.scrollHeight;
+
+        chatMessages.scrollTo({
+            top: chatMessages.scrollHeight,
+            behavior: "smooth"
+        });
+
     });
 
     return messageElement;
@@ -188,10 +167,14 @@ function addMessage(message, sender, options = {}) {
 
 function showLoadingMessage() {
 
-    const indicator = document.getElementById("aiTypingIndicator");
+    const indicator =
+        document.getElementById("aiTypingIndicator");
 
     if (indicator) {
-        indicator.classList.add("is-visible", "is-processing");
+        indicator.classList.add(
+            "is-visible",
+            "is-processing"
+        );
     }
 
     return indicator;
@@ -199,10 +182,14 @@ function showLoadingMessage() {
 
 function hideLoadingMessage() {
 
-    const indicator = document.getElementById("aiTypingIndicator");
+    const indicator =
+        document.getElementById("aiTypingIndicator");
 
     if (indicator) {
-        indicator.classList.remove("is-visible", "is-processing");
+        indicator.classList.remove(
+            "is-visible",
+            "is-processing"
+        );
     }
 }
 
@@ -242,7 +229,6 @@ async function sendMessage() {
     addMessage(message, "user");
 
     messageInput.value = "";
-
     sendButton.disabled = true;
 
     showLoadingMessage();
@@ -265,25 +251,145 @@ async function sendMessage() {
         );
 
         if (!response.ok) {
-            throw new Error(`Backend error: ${response.status}`);
+            throw new Error(
+                `Backend error: ${response.status}`
+            );
         }
 
         const data = await response.json();
 
-        // Preserve the current ADK session and conversation.
-        currentSessionId = data.sessionId || currentSessionId;
+        // Preserve current ADK session and conversation.
+        currentSessionId =
+            data.sessionId || currentSessionId;
 
         currentConversationId =
             data.conversationId || currentConversationId;
 
         hideLoadingMessage();
 
-        addMessage(
-            data.response || "No response received.",
+        const aiResponse =
+            data.response || "No response received.";
+
+        let downloadUrl = data.downloadUrl || null;
+        let exportFileName = data.fileName || null;
+        let exportFormat = data.fileFormat || null;
+
+        // Detect Markdown download link if backend fields are missing.
+        const markdownMatch = aiResponse.match(
+            /\[Download(?:\s+([^\]]+))?\]\(([^)]+)\)/i
+        );
+
+        if (markdownMatch) {
+
+            exportFileName =
+                exportFileName ||
+                markdownMatch[1] ||
+                "Database Export";
+
+            if (!downloadUrl) {
+                downloadUrl = markdownMatch[2].trim();
+            }
+        }
+
+        // Convert export:UUID into the actual Spring Boot endpoint.
+        if (
+            downloadUrl &&
+            downloadUrl.startsWith("export:")
+        ) {
+
+            const exportId =
+                downloadUrl.substring("export:".length).trim();
+
+            downloadUrl =
+                `/api/export/download/${encodeURIComponent(exportId)}`;
+        }
+
+        // Remove raw Markdown link from the displayed response.
+        const cleanResponse = markdownMatch
+            ? aiResponse.replace(markdownMatch[0], "").trim()
+            : aiResponse;
+
+        // Add the AI response only once.
+        const aiMessage = addMessage(
+            cleanResponse ||
+            (downloadUrl
+                ? "Export generated successfully."
+                : "No response received."),
             "ai"
         );
 
-        // Show confirmation buttons when the agent requests confirmation.
+        // Render download button when export metadata exists.
+        if (downloadUrl) {
+
+            const format =
+                (exportFormat || "PDF").toUpperCase();
+
+            const downloadContainer =
+                document.createElement("div");
+
+            downloadContainer.className =
+                "export-download-container";
+
+            const fileInfo =
+                document.createElement("div");
+
+            fileInfo.className = "export-file-info";
+
+            const fileIcon =
+                document.createElement("span");
+
+            fileIcon.className = "export-file-icon";
+
+            fileIcon.textContent =
+                format === "PDF" ? "📄" :
+                    format === "XLSX" ? "📊" :
+                        format === "CSV" ? "📑" :
+                            format === "SQL" ? "🗄️" : "📝";
+
+            const fileNameElement =
+                document.createElement("span");
+
+            fileNameElement.className = "export-file-name";
+
+            fileNameElement.textContent =
+                exportFileName || "Database Export";
+
+            const downloadButton =
+                document.createElement("a");
+
+            downloadButton.className =
+                "export-download-button";
+
+            downloadButton.href =
+                /^https?:\/\//i.test(downloadUrl)
+                    ? downloadUrl
+                    : `${API_BASE_URL}${downloadUrl.startsWith("/")
+                        ? ""
+                        : "/"}${downloadUrl}`;
+
+            downloadButton.setAttribute("download", "");
+
+            downloadButton.textContent =
+                `⬇ Download ${format}`;
+
+            downloadButton.target = "_self";
+
+            fileInfo.appendChild(fileIcon);
+            fileInfo.appendChild(fileNameElement);
+
+            downloadContainer.appendChild(fileInfo);
+            downloadContainer.appendChild(downloadButton);
+
+            aiMessage.appendChild(downloadContainer);
+
+            chatMessages.scrollTop =
+                chatMessages.scrollHeight;
+        }
+
+        // ==========================================
+        // SQL CONFIRMATION
+        // ==========================================
+
         if (data.confirmationRequired) {
 
             confirmationPending = true;
@@ -291,17 +397,15 @@ async function sendMessage() {
             showConfirmationButtons();
         }
 
-        // Refresh history from PostgreSQL.
+        // Refresh PostgreSQL chat history.
         await loadChatHistory();
 
     } catch (error) {
 
-        hideLoadingMessage();
-
         console.error("Chat API error:", error);
 
         addMessage(
-            "Unable to connect to the backend. Please check whether Spring Boot is running.",
+            "Unable to process your message. Please check whether Spring Boot is running.",
             "ai"
         );
 
@@ -323,12 +427,14 @@ async function sendMessage() {
 
 function showConfirmationButtons() {
 
-    // Avoid displaying duplicate confirmation buttons.
-    if (document.querySelector(".sql-action-container")) {
+    if (
+        document.querySelector(".sql-action-container")
+    ) {
         return;
     }
 
-    const actionContainer = document.createElement("div");
+    const actionContainer =
+        document.createElement("div");
 
     actionContainer.classList.add(
         "chat-message",
@@ -336,12 +442,14 @@ function showConfirmationButtons() {
         "sql-action-container"
     );
 
-    const confirmButton = document.createElement("button");
+    const confirmButton =
+        document.createElement("button");
 
     confirmButton.type = "button";
     confirmButton.textContent = "Confirm SQL";
 
-    const cancelButton = document.createElement("button");
+    const cancelButton =
+        document.createElement("button");
 
     cancelButton.type = "button";
     cancelButton.textContent = "Cancel SQL";
@@ -383,7 +491,8 @@ function showConfirmationButtons() {
 
     chatMessages.appendChild(actionContainer);
 
-    chatMessages.scrollTop = chatMessages.scrollHeight;
+    chatMessages.scrollTop =
+        chatMessages.scrollHeight;
 }
 
 // ==========================================
@@ -398,13 +507,18 @@ async function handleSqlAction(endpoint, actionContainer) {
 
     sqlActionInProgress = true;
 
-    const isConfirmation = endpoint === "/api/sql/confirm";
+    const isConfirmation =
+        endpoint === "/api/sql/confirm";
 
     const confirmButton =
-        actionContainer.querySelector("button:first-child");
+        actionContainer.querySelector(
+            "button:first-child"
+        );
 
     const cancelButton =
-        actionContainer.querySelector("button:last-child");
+        actionContainer.querySelector(
+            "button:last-child"
+        );
 
     try {
 
@@ -415,13 +529,16 @@ async function handleSqlAction(endpoint, actionContainer) {
             }
         };
 
-        // Confirmation requires the current ADK session ID.
         if (isConfirmation) {
 
             if (!currentSessionId) {
-                throw new Error(
-                    "Current ADK session ID is missing. Start a new conversation."
+
+                addMessage(
+                    "Current ADK session ID is missing. Start a new conversation.",
+                    "ai"
                 );
+
+                return;
             }
 
             requestOptions.body = JSON.stringify({
@@ -435,12 +552,13 @@ async function handleSqlAction(endpoint, actionContainer) {
         );
 
         if (!response.ok) {
-            throw new Error(`SQL API error: ${response.status}`);
+            throw new Error(
+                `SQL API error: ${response.status}`
+            );
         }
 
         const result = await response.text();
 
-        // Display the backend's actual confirmation/cancellation response.
         actionContainer.remove();
 
         addMessage(
@@ -448,7 +566,6 @@ async function handleSqlAction(endpoint, actionContainer) {
             "ai"
         );
 
-        // The confirmation/cancellation request was processed.
         confirmationPending = false;
 
         console.log(
@@ -457,20 +574,20 @@ async function handleSqlAction(endpoint, actionContainer) {
                 : "SQL cancellation processed."
         );
 
-        // Refresh the conversation list.
         await loadChatHistory();
 
     } catch (error) {
 
-        console.error("SQL confirmation error:", error);
+        console.error(
+            "SQL confirmation error:",
+            error
+        );
 
         addMessage(
             `Unable to process the SQL operation: ${error.message}`,
             "ai"
         );
 
-        // Keep the pending state if the request failed.
-        // Allow the user to retry or cancel.
         if (confirmButton) {
             confirmButton.disabled = false;
         }
@@ -489,21 +606,29 @@ async function handleSqlAction(endpoint, actionContainer) {
 // 9. SEND BUTTON CLICK
 // ==========================================
 
-sendButton.addEventListener("click", sendMessage);
+if (sendButton) {
+    sendButton.addEventListener("click", sendMessage);
+}
 
 // ==========================================
 // 10. ENTER KEY FUNCTIONALITY
 // ==========================================
 
-messageInput.addEventListener("keydown", (event) => {
+if (messageInput) {
 
-    if (event.key === "Enter" && !event.shiftKey) {
+    messageInput.addEventListener("keydown", (event) => {
 
-        event.preventDefault();
+        if (
+            event.key === "Enter" &&
+            !event.shiftKey
+        ) {
 
-        sendMessage();
-    }
-});
+            event.preventDefault();
+
+            sendMessage();
+        }
+    });
+}
 
 // ==========================================
 // 11. VIEW SWITCHING
@@ -534,178 +659,11 @@ function showDatabaseBrowser() {
 }
 
 // ==========================================
-// 12. CHAT HISTORY
+// 12. POSTGRESQL CHAT HISTORY
 // ==========================================
 
+// Fetch latest conversations from Spring Boot.
 
-// ==================================================
-// OPTION 1: LOCAL STORAGE IMPLEMENTATION (OLD)
-// ==================================================
-//
-// Original LocalStorage code is preserved here.
-// To switch back to LocalStorage:
-// 1. Comment out OPTION 2.
-// 2. Uncomment this complete section.
-// 3. Uncomment saveCurrentConversation() in addMessage().
-// 4. Switch the New Chat history handling accordingly.
-//
-
-/*
-
-function readChatHistory() {
-
-    try {
-
-        return JSON.parse(
-            localStorage.getItem(CHAT_HISTORY_KEY) || "[]"
-        );
-
-    } catch (error) {
-
-        console.warn("Unable to read chat history", error);
-
-        return [];
-    }
-}
-
-function saveCurrentConversation() {
-
-    if (!currentConversation.length) {
-        return;
-    }
-
-    const history = readChatHistory();
-
-    const id =
-        currentHistoryId ||
-        currentSessionId ||
-        (conversationStartedAt || new Date().toISOString());
-
-    const existingIndex = history.findIndex(
-        item => item.id === id
-    );
-
-    const entry = {
-        id,
-        title: (
-            currentConversation.find(
-                message => message.sender === "user"
-            )?.message || "New conversation"
-        ).slice(0, 48),
-        updatedAt: new Date().toISOString(),
-        messages: currentConversation
-    };
-
-    if (existingIndex >= 0) {
-        history[existingIndex] = entry;
-    } else {
-        history.unshift(entry);
-    }
-
-    localStorage.setItem(
-        CHAT_HISTORY_KEY,
-        JSON.stringify(history.slice(0, 40))
-    );
-
-    renderChatHistory();
-}
-
-function renderChatHistory() {
-
-    if (!chatHistoryList) {
-        return;
-    }
-
-    const history = readChatHistory();
-
-    chatHistoryList.innerHTML = "";
-
-    if (!history.length) {
-
-        const empty = document.createElement("p");
-
-        empty.className = "database-placeholder";
-        empty.textContent = "No conversations yet.";
-
-        chatHistoryList.appendChild(empty);
-
-        return;
-    }
-
-    history.forEach(item => {
-
-        const button = document.createElement("button");
-
-        button.type = "button";
-        button.className = "history-item";
-
-        button.textContent = item.title || "Conversation";
-        button.title = item.title || "Conversation";
-
-        button.addEventListener("click", () => {
-            openSavedConversation(item.id);
-        });
-
-        chatHistoryList.appendChild(button);
-    });
-}
-
-function openSavedConversation(id) {
-
-    const item = readChatHistory().find(
-        entry => entry.id === id
-    );
-
-    if (!item) {
-        return;
-    }
-
-    showChatView();
-
-    chatArea.classList.add("chat-started");
-
-    chatMessages.innerHTML = "";
-
-    welcomeSection.style.display = "none";
-
-    // Local browser history does not restore the ADK session.
-    currentSessionId = null;
-    currentConversationId = null;
-
-    currentHistoryId = item.id;
-
-    currentConversation = Array.isArray(item.messages)
-        ? [...item.messages]
-        : [];
-
-    conversationStartedAt =
-        item.updatedAt || new Date().toISOString();
-
-    confirmationPending = false;
-
-    currentConversation.forEach(message => {
-
-        addMessage(
-            message.message,
-            message.sender,
-            { skipHistory: true }
-        );
-    });
-
-    closeSidebarSections();
-}
-
-renderChatHistory();
-
-*/
-
-
-// ==================================================
-// OPTION 2: POSTGRESQL IMPLEMENTATION (CURRENT)
-// ==================================================
-
-
-// Fetch latest 15 conversations from Spring Boot.
 async function loadChatHistory() {
 
     if (!chatHistoryList) {
@@ -735,13 +693,19 @@ async function loadChatHistory() {
 
     } catch (error) {
 
-        console.error("Chat history loading error:", error);
+        console.error(
+            "Chat history loading error:",
+            error
+        );
 
         chatHistoryList.innerHTML = "";
 
-        const errorMessage = document.createElement("p");
+        const errorMessage =
+            document.createElement("p");
 
-        errorMessage.className = "database-placeholder";
+        errorMessage.className =
+            "database-placeholder";
+
         errorMessage.textContent =
             "Unable to load chat history. Please try again.";
 
@@ -749,8 +713,10 @@ async function loadChatHistory() {
     }
 }
 
+// ==========================================
+// RENDER CHAT HISTORY
+// ==========================================
 
-// Render conversations returned by PostgreSQL.
 function renderChatHistory(history) {
 
     if (!chatHistoryList) {
@@ -761,9 +727,11 @@ function renderChatHistory(history) {
 
     if (!history.length) {
 
-        const empty = document.createElement("p");
+        const empty =
+            document.createElement("p");
 
         empty.className = "database-placeholder";
+
         empty.textContent = "No conversations yet.";
 
         chatHistoryList.appendChild(empty);
@@ -773,15 +741,18 @@ function renderChatHistory(history) {
 
     history.forEach(conversation => {
 
-        const button = document.createElement("button");
+        const button =
+            document.createElement("button");
 
         button.type = "button";
         button.className = "history-item";
 
-        button.textContent = conversation.title || "Conversation";
-        button.title = conversation.title || "Conversation";
+        button.textContent =
+            conversation.title || "Conversation";
 
-        // Highlight the currently active conversation.
+        button.title =
+            conversation.title || "Conversation";
+
         if (
             currentConversationId &&
             conversation.id === currentConversationId
@@ -791,22 +762,29 @@ function renderChatHistory(history) {
 
         button.addEventListener("click", () => {
 
-            openSavedConversation(conversation.id);
+            openSavedConversation(
+                conversation.id
+            );
         });
 
         chatHistoryList.appendChild(button);
     });
 }
 
+// ==========================================
+// OPEN SAVED CONVERSATION
+// ==========================================
 
-// Open selected conversation and fetch its messages.
 async function openSavedConversation(conversationId) {
 
     if (!conversationId) {
         return;
     }
 
-    if (chatRequestInProgress || sqlActionInProgress) {
+    if (
+        chatRequestInProgress ||
+        sqlActionInProgress
+    ) {
         return;
     }
 
@@ -827,7 +805,6 @@ async function openSavedConversation(conversationId) {
 
         const messages = await response.json();
 
-        // Retrieve selected conversation details.
         const historyResponse = await fetch(
             `${API_BASE_URL}/api/chat-history`,
             {
@@ -836,7 +813,9 @@ async function openSavedConversation(conversationId) {
         );
 
         if (!historyResponse.ok) {
-            throw new Error("Unable to retrieve conversation details.");
+            throw new Error(
+                "Unable to retrieve conversation details."
+            );
         }
 
         const history = await historyResponse.json();
@@ -846,7 +825,9 @@ async function openSavedConversation(conversationId) {
         );
 
         if (!selectedConversation) {
-            throw new Error("Conversation not found in recent history.");
+            throw new Error(
+                "Conversation not found in recent history."
+            );
         }
 
         showChatView();
@@ -857,13 +838,14 @@ async function openSavedConversation(conversationId) {
 
         welcomeSection.style.display = "none";
 
-        // Restore PostgreSQL conversation ID.
-        currentConversationId = selectedConversation.id;
+        currentConversationId =
+            selectedConversation.id;
 
-        // Restore original ADK session ID.
-        currentSessionId = selectedConversation.adkSessionId;
+        currentSessionId =
+            selectedConversation.adkSessionId;
 
-        currentHistoryId = selectedConversation.id;
+        currentHistoryId =
+            selectedConversation.id;
 
         conversationStartedAt =
             selectedConversation.updatedAt || null;
@@ -872,13 +854,15 @@ async function openSavedConversation(conversationId) {
 
         currentConversation = [];
 
-        // Restore all messages in their original order.
         messages.forEach(message => {
 
             const sender =
-                message.role === "USER" ? "user" : "ai";
+                message.role === "USER"
+                    ? "user"
+                    : "ai";
 
-            const content = message.content || "";
+            const content =
+                message.content || "";
 
             currentConversation.push({
                 sender: sender,
@@ -901,7 +885,10 @@ async function openSavedConversation(conversationId) {
 
     } catch (error) {
 
-        console.error("Conversation loading error:", error);
+        console.error(
+            "Conversation loading error:",
+            error
+        );
 
         addMessage(
             "Unable to load this conversation. Please try again.",
@@ -910,15 +897,17 @@ async function openSavedConversation(conversationId) {
     }
 }
 
-
 // ==========================================
-// SIDEBAR SECTION MANAGEMENT
+// 13. SIDEBAR SECTION MANAGEMENT
 // ==========================================
 
 function closeSidebarSections() {
 
     if (chatHistoryContainer) {
-        chatHistoryContainer.hidden = true;
+        chatHistoryContainer.setAttribute(
+            "hidden",
+            ""
+        );
     }
 
     if (chatHistoryButton) {
@@ -939,33 +928,43 @@ function closeSidebarSections() {
         databasesButton.classList.remove("active");
     }
 
-    const submenu = document.getElementById("settingsSubmenu");
-
-    if (submenu) {
-        submenu.classList.remove("settings-submenu-open");
+    if (settingsSubmenu) {
+        settingsSubmenu.classList.remove(
+            "settings-submenu-open"
+        );
     }
 
     if (settingsButton) {
-        settingsButton.setAttribute("aria-expanded", "false");
+        settingsButton.setAttribute(
+            "aria-expanded",
+            "false"
+        );
     }
 }
 
-
 // ==========================================
-// CHAT HISTORY SIDEBAR BUTTON
+// 14. CHAT HISTORY SIDEBAR BUTTON
 // ==========================================
 
 if (chatHistoryButton && chatHistoryContainer) {
 
     chatHistoryButton.addEventListener("click", () => {
 
-        const open = chatHistoryContainer.hidden;
+        const open =
+            chatHistoryContainer.hasAttribute("hidden");
 
         closeSidebarSections();
 
-        chatHistoryContainer.hidden = !open;
+        if (open) {
+            chatHistoryContainer.removeAttribute("hidden");
+        } else {
+            chatHistoryContainer.setAttribute("hidden", "");
+        }
 
-        chatHistoryButton.classList.toggle("active", open);
+        chatHistoryButton.classList.toggle(
+            "active",
+            open
+        );
 
         chatHistoryButton.setAttribute(
             "aria-expanded",
@@ -978,217 +977,246 @@ if (chatHistoryButton && chatHistoryContainer) {
     });
 }
 
-
 // ==========================================
-// INITIAL CHAT HISTORY LOAD
+// 15. INITIAL CHAT HISTORY LOAD
 // ==========================================
 
 loadChatHistory();
 
-
 // ==========================================
-// 13. NEW CHAT FUNCTIONALITY
-// ==========================================
-
-newChatButton.addEventListener("click", () => {
-
-    showChatView();
-
-    // ==========================================
-    // LOCAL STORAGE (OLD IMPLEMENTATION)
-    // ==========================================
-    //
-    // if (currentConversation.length) {
-    //     saveCurrentConversation();
-    // }
-    //
-    // Uncomment this when switching back to LocalStorage.
-    //
-    // ==========================================
-
-    chatMessages.innerHTML = "";
-
-    chatArea.classList.remove("chat-started");
-
-    currentConversation = [];
-
-    conversationStartedAt = null;
-    currentHistoryId = null;
-
-    closeSidebarSections();
-
-    welcomeSection.style.display = "flex";
-
-    messageInput.value = "";
-
-    hideLoadingMessage();
-
-    currentSessionId = null;
-    currentConversationId = null;
-
-    confirmationPending = false;
-
-    chatRequestInProgress = false;
-    sqlActionInProgress = false;
-
-    // PostgreSQL:
-    // Previous conversations remain saved in the database.
-    loadChatHistory();
-});
-
-// ==========================================
-// 14. SIDEBAR MENU
+// 16. NEW CHAT FUNCTIONALITY
 // ==========================================
 
-menuButton.addEventListener("click", () => {
+if (newChatButton) {
 
-    sidebar.classList.toggle("sidebar-hidden");
+    newChatButton.addEventListener("click", () => {
 
-});
+        showChatView();
+
+        chatMessages.innerHTML = "";
+
+        chatArea.classList.remove("chat-started");
+
+        currentConversation = [];
+
+        conversationStartedAt = null;
+        currentHistoryId = null;
+
+        closeSidebarSections();
+
+        welcomeSection.style.display = "flex";
+
+        messageInput.value = "";
+
+        hideLoadingMessage();
+
+        currentSessionId = null;
+        currentConversationId = null;
+
+        confirmationPending = false;
+
+        chatRequestInProgress = false;
+        sqlActionInProgress = false;
+
+        loadChatHistory();
+    });
+}
 
 // ==========================================
-// 15. LOAD DATABASES
+// 17. SIDEBAR MENU
 // ==========================================
 
-databasesButton.addEventListener("click", async () => {
+if (menuButton && sidebar) {
 
-    const wasOpen =
-        window.getComputedStyle(databaseListContainer).display !== "none";
+    menuButton.addEventListener("click", () => {
 
-    closeSidebarSections();
+        sidebar.classList.toggle("sidebar-hidden");
+    });
+}
 
-    if (wasOpen) {
-        return;
-    }
+// ==========================================
+// 18. LOAD DATABASES
+// ==========================================
 
-    databaseListContainer.style.display = "block";
+if (databasesButton && databaseListContainer && databaseList) {
 
-    databasesButton.classList.add("active");
+    databasesButton.addEventListener("click", async () => {
 
-    if (databaseList.dataset.loaded === "true") {
-        return;
-    }
+        const wasOpen =
+            window.getComputedStyle(
+                databaseListContainer
+            ).display !== "none";
 
-    databaseList.innerHTML = "";
+        closeSidebarSections();
 
-    const loadingMessage = document.createElement("p");
-
-    loadingMessage.classList.add("database-placeholder");
-
-    loadingMessage.textContent = "Loading databases...";
-
-    databaseList.appendChild(loadingMessage);
-
-    databasesButton.disabled = true;
-
-    try {
-
-        const response = await fetch(
-            `${API_BASE_URL}/api/databases`
-        );
-
-        if (!response.ok) {
-            throw new Error(`API error: ${response.status}`);
-        }
-
-        const databases = await response.json();
-
-        console.log("Available databases:", databases);
-
-        databaseList.innerHTML = "";
-
-        if (!Array.isArray(databases) || databases.length === 0) {
-
-            databaseList.dataset.loaded = "true";
-
-            const emptyMessage = document.createElement("p");
-
-            emptyMessage.classList.add("database-placeholder");
-
-            emptyMessage.textContent = "No databases found.";
-
-            databaseList.appendChild(emptyMessage);
-
+        if (wasOpen) {
             return;
         }
 
-        databaseList.dataset.loaded = "true";
+        databaseListContainer.style.display = "block";
 
-        databases.forEach((database) => {
+        databasesButton.classList.add("active");
 
-            const databaseName =
-                typeof database === "string"
-                    ? database
-                    : database.datname ||
-                    database.database_name ||
-                    database.name ||
-                    database.databaseName;
-
-            if (!databaseName) {
-                return;
-            }
-
-            const databaseItem = document.createElement("button");
-
-            databaseItem.classList.add("database-item");
-
-            databaseItem.type = "button";
-
-            const icon = document.createElement("span");
-
-            icon.classList.add("database-item-icon");
-
-            icon.textContent = "🗄️";
-
-            const name = document.createElement("span");
-
-            name.classList.add("database-item-name");
-
-            name.textContent = databaseName;
-
-            databaseItem.appendChild(icon);
-            databaseItem.appendChild(name);
-
-            databaseItem.addEventListener("click", async () => {
-
-                document.querySelectorAll(".database-item")
-                    .forEach(item => {
-                        item.classList.remove("active");
-                    });
-
-                databaseItem.classList.add("active");
-
-                await openDatabase(databaseName);
-            });
-
-            databaseList.appendChild(databaseItem);
-        });
-
-    } catch (error) {
-
-        console.error("Database loading error:", error);
-
-        databaseList.dataset.loaded = "false";
+        if (databaseList.dataset.loaded === "true") {
+            return;
+        }
 
         databaseList.innerHTML = "";
 
-        const errorMessage = document.createElement("p");
+        const loadingMessage =
+            document.createElement("p");
 
-        errorMessage.classList.add("database-placeholder");
+        loadingMessage.classList.add(
+            "database-placeholder"
+        );
 
-        errorMessage.textContent =
-            "Unable to load databases. Please try again.";
+        loadingMessage.textContent =
+            "Loading databases...";
 
-        databaseList.appendChild(errorMessage);
+        databaseList.appendChild(loadingMessage);
 
-    } finally {
+        databasesButton.disabled = true;
 
-        databasesButton.disabled = false;
-    }
-});
+        try {
+
+            const response = await fetch(
+                `${API_BASE_URL}/api/databases`
+            );
+
+            if (!response.ok) {
+                throw new Error(
+                    `API error: ${response.status}`
+                );
+            }
+
+            const databases = await response.json();
+
+            console.log(
+                "Available databases:",
+                databases
+            );
+
+            databaseList.innerHTML = "";
+
+            if (
+                !Array.isArray(databases) ||
+                databases.length === 0
+            ) {
+
+                databaseList.dataset.loaded = "true";
+
+                const emptyMessage =
+                    document.createElement("p");
+
+                emptyMessage.classList.add(
+                    "database-placeholder"
+                );
+
+                emptyMessage.textContent =
+                    "No databases found.";
+
+                databaseList.appendChild(emptyMessage);
+
+                return;
+            }
+
+            databaseList.dataset.loaded = "true";
+
+            databases.forEach(database => {
+
+                const databaseName =
+                    typeof database === "string"
+                        ? database
+                        : database["datname"] ||
+                        database["database_name"] ||
+                        database["name"] ||
+                        database["databaseName"];
+
+                if (!databaseName) {
+                    return;
+                }
+
+                const databaseItem =
+                    document.createElement("button");
+
+                databaseItem.classList.add(
+                    "database-item"
+                );
+
+                databaseItem.type = "button";
+
+                const icon =
+                    document.createElement("span");
+
+                icon.classList.add(
+                    "database-item-icon"
+                );
+
+                icon.textContent = "🗄️";
+
+                const name =
+                    document.createElement("span");
+
+                name.classList.add(
+                    "database-item-name"
+                );
+
+                name.textContent = databaseName;
+
+                databaseItem.appendChild(icon);
+                databaseItem.appendChild(name);
+
+                databaseItem.addEventListener(
+                    "click",
+                    async () => {
+
+                        document.querySelectorAll(
+                            ".database-item"
+                        ).forEach(item => {
+                            item.classList.remove("active");
+                        });
+
+                        databaseItem.classList.add("active");
+
+                        await openDatabase(databaseName);
+                    }
+                );
+
+                databaseList.appendChild(databaseItem);
+            });
+
+        } catch (error) {
+
+            console.error(
+                "Database loading error:",
+                error
+            );
+
+            databaseList.dataset.loaded = "false";
+
+            databaseList.innerHTML = "";
+
+            const errorMessage =
+                document.createElement("p");
+
+            errorMessage.classList.add(
+                "database-placeholder"
+            );
+
+            errorMessage.textContent =
+                "Unable to load databases. Please try again.";
+
+            databaseList.appendChild(errorMessage);
+
+        } finally {
+
+            databasesButton.disabled = false;
+        }
+    });
+}
 
 // ==========================================
-// 16. OPEN SELECTED DATABASE
+// 19. OPEN SELECTED DATABASE
 // ==========================================
 
 async function openDatabase(databaseName) {
@@ -1198,16 +1226,20 @@ async function openDatabase(databaseName) {
     selectedTable = null;
 
     currentPage = 0;
+    totalRows = 0;
+    totalPages = 0;
 
     showDatabaseBrowser();
 
     browserTitle.textContent = databaseName;
 
-    browserSubtitle.textContent = "Database Explorer";
+    browserSubtitle.textContent =
+        "Database Explorer";
 
     tableList.innerHTML = "";
 
-    const loadingMessage = document.createElement("p");
+    const loadingMessage =
+        document.createElement("p");
 
     loadingMessage.classList.add("browser-loading");
 
@@ -1215,9 +1247,11 @@ async function openDatabase(databaseName) {
 
     tableList.appendChild(loadingMessage);
 
-    selectedTableName.textContent = "No table selected";
+    selectedTableName.textContent =
+        "No table selected";
 
-    tableRecordCount.textContent = "Select a table to view records.";
+    tableRecordCount.textContent =
+        "Select a table to view records.";
 
     dataGrid.innerHTML = `
         <thead>
@@ -1243,70 +1277,91 @@ async function openDatabase(databaseName) {
         );
 
         if (!response.ok) {
-            throw new Error(`Unable to load tables: ${response.status}`);
+            throw new Error(
+                `Unable to load tables: ${response.status}`
+            );
         }
 
         const tables = await response.json();
 
         tableList.innerHTML = "";
 
-        if (!Array.isArray(tables) || tables.length === 0) {
+        if (
+            !Array.isArray(tables) ||
+            tables.length === 0
+        ) {
 
-            showTableListMessage("No tables found in this database.");
+            showTableListMessage(
+                "No tables found in this database."
+            );
 
             return;
         }
 
-        tables.forEach((table) => {
+        tables.forEach(table => {
 
             const tableName =
                 typeof table === "string"
                     ? table
-                    : table.tableName ||
-                    table.table_name ||
-                    table.name;
+                    : table["tableName"] ||
+                    table["table_name"] ||
+                    table["name"];
 
             if (!tableName) {
                 return;
             }
 
-            const tableButton = document.createElement("button");
+            const tableButton =
+                document.createElement("button");
 
             tableButton.type = "button";
 
-            tableButton.classList.add("table-list-item");
+            tableButton.classList.add(
+                "table-list-item"
+            );
 
-            const icon = document.createElement("span");
+            const icon =
+                document.createElement("span");
 
-            icon.classList.add("table-list-item-icon");
+            icon.classList.add(
+                "table-list-item-icon"
+            );
 
             icon.textContent = "▦";
 
-            const name = document.createElement("span");
+            const name =
+                document.createElement("span");
 
             name.textContent = tableName;
 
             tableButton.appendChild(icon);
             tableButton.appendChild(name);
 
-            tableButton.addEventListener("click", async () => {
+            tableButton.addEventListener(
+                "click",
+                async () => {
 
-                document.querySelectorAll(".table-list-item")
-                    .forEach(item => {
+                    document.querySelectorAll(
+                        ".table-list-item"
+                    ).forEach(item => {
                         item.classList.remove("active");
                     });
 
-                tableButton.classList.add("active");
+                    tableButton.classList.add("active");
 
-                await openTable(tableName, 0);
-            });
+                    await openTable(tableName, 0);
+                }
+            );
 
             tableList.appendChild(tableButton);
         });
 
     } catch (error) {
 
-        console.error("Table loading error:", error);
+        console.error(
+            "Table loading error:",
+            error
+        );
 
         showTableListMessage(
             "Unable to load tables. Check the backend API."
@@ -1315,16 +1370,19 @@ async function openDatabase(databaseName) {
 }
 
 // ==========================================
-// 17. SHOW TABLE LIST MESSAGE
+// 20. SHOW TABLE LIST MESSAGE
 // ==========================================
 
 function showTableListMessage(message) {
 
     tableList.innerHTML = "";
 
-    const messageElement = document.createElement("p");
+    const messageElement =
+        document.createElement("p");
 
-    messageElement.classList.add("browser-empty-state");
+    messageElement.classList.add(
+        "browser-empty-state"
+    );
 
     messageElement.textContent = message;
 
@@ -1332,7 +1390,7 @@ function showTableListMessage(message) {
 }
 
 // ==========================================
-// 18. OPEN TABLE AND LOAD RECORDS
+// 21. OPEN TABLE AND LOAD RECORDS
 // ==========================================
 
 async function openTable(tableName, page = 0) {
@@ -1347,7 +1405,8 @@ async function openTable(tableName, page = 0) {
 
     selectedTableName.textContent = tableName;
 
-    tableRecordCount.textContent = "Loading records...";
+    tableRecordCount.textContent =
+        "Loading records...";
 
     dataGrid.innerHTML = `
         <tbody>
@@ -1372,7 +1431,9 @@ async function openTable(tableName, page = 0) {
         const response = await fetch(url);
 
         if (!response.ok) {
-            throw new Error(`Unable to load table data: ${response.status}`);
+            throw new Error(
+                `Unable to load table data: ${response.status}`
+            );
         }
 
         const tableData = await response.json();
@@ -1381,9 +1442,13 @@ async function openTable(tableName, page = 0) {
 
     } catch (error) {
 
-        console.error("Table data error:", error);
+        console.error(
+            "Table data error:",
+            error
+        );
 
-        tableRecordCount.textContent = "Unable to load records.";
+        tableRecordCount.textContent =
+            "Unable to load records.";
 
         dataGrid.innerHTML = `
             <tbody>
@@ -1398,75 +1463,90 @@ async function openTable(tableName, page = 0) {
 }
 
 // ==========================================
-// 19. RENDER TABLE DATA
+// 22. RENDER TABLE DATA
 // ==========================================
 
 function renderTableData(tableData) {
 
-    const columns = tableData.columns || [];
+    const columns =
+        Array.isArray(tableData.columns)
+            ? tableData.columns
+            : [];
 
-    const rows = tableData.rows || [];
+    const rows =
+        Array.isArray(tableData.rows)
+            ? tableData.rows
+            : [];
 
     totalRows = Number(tableData.totalRows || 0);
 
-    totalPages = Math.ceil(totalRows / pageSize);
-
-    const actualPage = Number(
-        tableData.page !== undefined
-            ? tableData.page
-            : currentPage
+    totalPages = Math.ceil(
+        totalRows / pageSize
     );
 
-    currentPage = actualPage;
+    if (tableData.page !== undefined) {
+        currentPage = Number(tableData.page);
+    }
 
     tableRecordCount.textContent =
         `${totalRows} records`;
 
     dataGrid.innerHTML = "";
 
+    // ==========================================
     // TABLE HEADER
-    const thead = document.createElement("thead");
+    // ==========================================
 
-    const headerRow = document.createElement("tr");
+    const thead =
+        document.createElement("thead");
 
-    const numberHeader = document.createElement("th");
+    const headerRow =
+        document.createElement("tr");
+
+    const numberHeader =
+        document.createElement("th");
 
     numberHeader.textContent = "#";
 
     headerRow.appendChild(numberHeader);
 
-    columns.forEach((column) => {
+    columns.forEach(column => {
 
-        const th = document.createElement("th");
+        const th =
+            document.createElement("th");
 
         const columnName =
-            column.name ||
-            column.columnName ||
-            column.column_name;
+            column["name"] ||
+            column["columnName"] ||
+            column["column_name"];
 
         const columnType =
-            column.type ||
-            column.dataType ||
-            column.data_type ||
+            column["type"] ||
+            column["dataType"] ||
+            column["data_type"] ||
             "Unknown";
 
         const isPrimaryKey =
-            column.primaryKey === true ||
-            column.primary_key === true;
+            column["primaryKey"] === true ||
+            column["primary_key"] === true;
 
-        const nameElement = document.createElement("div");
+        const nameElement =
+            document.createElement("div");
 
-        nameElement.textContent = columnName || "Column";
+        nameElement.textContent =
+            columnName || "Column";
 
-        const typeElement = document.createElement("div");
+        const typeElement =
+            document.createElement("div");
 
         typeElement.classList.add("column-type");
 
         typeElement.textContent =
-            `${columnType}${isPrimaryKey ? " • PRIMARY KEY" : ""}`;
+            `${columnType}${isPrimaryKey
+                ? " • PRIMARY KEY"
+                : ""}`;
 
         th.appendChild(nameElement);
-
         th.appendChild(typeElement);
 
         headerRow.appendChild(th);
@@ -1476,20 +1556,30 @@ function renderTableData(tableData) {
 
     dataGrid.appendChild(thead);
 
+    // ==========================================
     // TABLE BODY
-    const tbody = document.createElement("tbody");
+    // ==========================================
+
+    const tbody =
+        document.createElement("tbody");
 
     if (rows.length === 0) {
 
-        const emptyRow = document.createElement("tr");
+        const emptyRow =
+            document.createElement("tr");
 
-        const emptyCell = document.createElement("td");
+        const emptyCell =
+            document.createElement("td");
 
-        emptyCell.colSpan = Math.max(columns.length + 1, 1);
+        emptyCell.colSpan =
+            Math.max(columns.length + 1, 1);
 
-        emptyCell.classList.add("browser-empty-state");
+        emptyCell.classList.add(
+            "browser-empty-state"
+        );
 
-        emptyCell.textContent = "No records found in this table.";
+        emptyCell.textContent =
+            "No records found in this table.";
 
         emptyRow.appendChild(emptyCell);
 
@@ -1499,23 +1589,28 @@ function renderTableData(tableData) {
 
         rows.forEach((row, index) => {
 
-            const tr = document.createElement("tr");
+            const tr =
+                document.createElement("tr");
 
-            const numberCell = document.createElement("td");
+            const numberCell =
+                document.createElement("td");
 
             numberCell.textContent =
-                String(currentPage * pageSize + index + 1);
+                String(
+                    currentPage * pageSize + index + 1
+                );
 
             tr.appendChild(numberCell);
 
             columns.forEach((column, columnIndex) => {
 
-                const td = document.createElement("td");
+                const td =
+                    document.createElement("td");
 
                 const columnName =
-                    column.name ||
-                    column.columnName ||
-                    column.column_name;
+                    column["name"] ||
+                    column["columnName"] ||
+                    column["column_name"];
 
                 let value;
 
@@ -1523,7 +1618,10 @@ function renderTableData(tableData) {
 
                     value = row[columnIndex];
 
-                } else if (row && typeof row === "object") {
+                } else if (
+                    row &&
+                    typeof row === "object"
+                ) {
 
                     value = row[columnName];
 
@@ -1532,7 +1630,10 @@ function renderTableData(tableData) {
                     value = row;
                 }
 
-                if (value === null || value === undefined) {
+                if (
+                    value === null ||
+                    value === undefined
+                ) {
 
                     td.textContent = "NULL";
 
@@ -1540,7 +1641,8 @@ function renderTableData(tableData) {
 
                 } else if (typeof value === "object") {
 
-                    td.textContent = JSON.stringify(value);
+                    td.textContent =
+                        JSON.stringify(value);
 
                 } else {
 
@@ -1560,7 +1662,7 @@ function renderTableData(tableData) {
 }
 
 // ==========================================
-// 20. PAGINATION
+// 23. PAGINATION
 // ==========================================
 
 function updatePagination() {
@@ -1577,108 +1679,168 @@ function updatePagination() {
         currentPage >= totalPages - 1 || !selectedTable;
 }
 
-previousPageButton.addEventListener("click", async () => {
+if (previousPageButton) {
 
-    if (currentPage > 0 && selectedTable) {
+    previousPageButton.addEventListener(
+        "click",
+        async () => {
 
-        await openTable(selectedTable, currentPage - 1);
-    }
-});
+            if (
+                currentPage > 0 &&
+                selectedTable
+            ) {
 
-nextPageButton.addEventListener("click", async () => {
-
-    if (currentPage < totalPages - 1 && selectedTable) {
-
-        await openTable(selectedTable, currentPage + 1);
-    }
-});
-
-// ==========================================
-// 21. REFRESH SELECTED TABLE
-// ==========================================
-
-refreshTableButton.addEventListener("click", async () => {
-
-    if (selectedTable) {
-
-        await openTable(selectedTable, currentPage);
-
-    } else if (selectedDatabase) {
-
-        await openDatabase(selectedDatabase);
-    }
-});
-
-// ==========================================
-// 22. BACK TO CHAT
-// ==========================================
-
-backToChatButton.addEventListener("click", () => {
-
-    showChatView();
-});
-
-// ==========================================
-// 23. SETTINGS MENU
-// ==========================================
-
-const settingsSubmenu =
-    document.getElementById("settingsSubmenu");
-
-settingsButton.addEventListener("click", () => {
-
-    if (!settingsSubmenu) {
-        return;
-    }
-
-    const shouldOpen =
-        !settingsSubmenu.classList.contains("settings-submenu-open");
-
-    closeSidebarSections();
-
-    settingsSubmenu.classList.toggle(
-        "settings-submenu-open",
-        shouldOpen
+                await openTable(
+                    selectedTable,
+                    currentPage - 1
+                );
+            }
+        }
     );
+}
 
-    settingsButton.setAttribute(
-        "aria-expanded",
-        String(shouldOpen)
+if (nextPageButton) {
+
+    nextPageButton.addEventListener(
+        "click",
+        async () => {
+
+            if (
+                currentPage < totalPages - 1 &&
+                selectedTable
+            ) {
+
+                await openTable(
+                    selectedTable,
+                    currentPage + 1
+                );
+            }
+        }
     );
-});
+}
 
 // ==========================================
-// 24. DATABASE CONNECTION STATUS
+// 24. REFRESH SELECTED TABLE
+// ==========================================
+
+if (refreshTableButton) {
+
+    refreshTableButton.addEventListener(
+        "click",
+        async () => {
+
+            if (selectedTable) {
+
+                await openTable(
+                    selectedTable,
+                    currentPage
+                );
+
+            } else if (selectedDatabase) {
+
+                await openDatabase(selectedDatabase);
+            }
+        }
+    );
+}
+
+// ==========================================
+// 25. BACK TO CHAT
+// ==========================================
+
+if (backToChatButton) {
+
+    backToChatButton.addEventListener(
+        "click",
+        () => {
+            showChatView();
+        }
+    );
+}
+
+// ==========================================
+// 26. SETTINGS MENU
+// ==========================================
+
+if (settingsButton && settingsSubmenu) {
+
+    settingsButton.addEventListener("click", () => {
+
+        const shouldOpen =
+            !settingsSubmenu.classList.contains(
+                "settings-submenu-open"
+            );
+
+        closeSidebarSections();
+
+        settingsSubmenu.classList.toggle(
+            "settings-submenu-open",
+            shouldOpen
+        );
+
+        settingsButton.setAttribute(
+            "aria-expanded",
+            String(shouldOpen)
+        );
+    });
+}
+
+// ==========================================
+// 27. DATABASE CONNECTION STATUS
 // ==========================================
 
 function updateDatabaseConnectionStatus(connected) {
 
     const statusElement =
-        document.getElementById("databaseConnectionStatus");
+        document.getElementById(
+            "databaseConnectionStatus"
+        );
 
     const dotElement =
-        document.getElementById("databaseConnectionDot");
+        document.getElementById(
+            "databaseConnectionDot"
+        );
 
     if (!statusElement || !dotElement) {
         return;
     }
 
     statusElement.textContent =
-        connected ? "● Connected" : "● Disconnected";
+        connected
+            ? "● Connected"
+            : "● Disconnected";
 
-    statusElement.classList.toggle("connected-status", connected);
+    statusElement.classList.toggle(
+        "connected-status",
+        connected
+    );
 
-    statusElement.classList.toggle("disconnected-status", !connected);
+    statusElement.classList.toggle(
+        "disconnected-status",
+        !connected
+    );
 
-    dotElement.classList.toggle("connected-dot", connected);
+    dotElement.classList.toggle(
+        "connected-dot",
+        connected
+    );
 
-    dotElement.classList.toggle("disconnected-dot", !connected);
+    dotElement.classList.toggle(
+        "disconnected-dot",
+        !connected
+    );
 
     dotElement.setAttribute(
         "aria-label",
-        connected ? "Database connected" : "Database disconnected"
+        connected
+            ? "Database connected"
+            : "Database disconnected"
     );
 }
+
+// ==========================================
+// 28. GET DATABASE CONNECTION STATE
+// ==========================================
 
 function getConnectionState(databaseInfo) {
 
@@ -1688,20 +1850,28 @@ function getConnectionState(databaseInfo) {
 
     if (typeof databaseInfo === "string") {
 
-        const value = databaseInfo.trim().toLowerCase();
+        const value =
+            databaseInfo.trim().toLowerCase();
 
-        if (/disconnected|not connected|failed|error|down|offline/.test(value)) {
+        if (
+            /disconnected|not connected|failed|error|down|offline/.test(value)
+        ) {
             return false;
         }
 
-        if (/connected|success|online|active|\bup\b/.test(value)) {
+        if (
+            /connected|success|online|active|\bup\b/.test(value)
+        ) {
             return true;
         }
 
         return false;
     }
 
-    if (!databaseInfo || typeof databaseInfo !== "object") {
+    if (
+        !databaseInfo ||
+        typeof databaseInfo !== "object"
+    ) {
         return false;
     }
 
@@ -1714,7 +1884,9 @@ function getConnectionState(databaseInfo) {
 
     for (const field of booleanFields) {
 
-        if (typeof databaseInfo[field] === "boolean") {
+        if (
+            typeof databaseInfo[field] === "boolean"
+        ) {
             return databaseInfo[field];
         }
     }
@@ -1734,17 +1906,25 @@ function getConnectionState(databaseInfo) {
 
         const value = field.trim().toLowerCase();
 
-        if (/disconnected|not connected|failed|error|down|offline/.test(value)) {
+        if (
+            /disconnected|not connected|failed|error|down|offline/.test(value)
+        ) {
             return false;
         }
 
-        if (/connected|success|online|active|\bup\b/.test(value)) {
+        if (
+            /connected|success|online|active|\bup\b/.test(value)
+        ) {
             return true;
         }
     }
 
     return true;
 }
+
+// ==========================================
+// 29. CHECK DATABASE CONNECTION
+// ==========================================
 
 async function checkDatabaseConnection() {
 
@@ -1754,7 +1934,9 @@ async function checkDatabaseConnection() {
 
         const response = await fetch(
             `${API_BASE_URL}/api/database/connection`,
-            { cache: "no-store" }
+            {
+                cache: "no-store"
+            }
         );
 
         if (!response.ok) {
@@ -1774,7 +1956,8 @@ async function checkDatabaseConnection() {
                 databaseInfo = JSON.parse(responseText);
 
             } catch (parseError) {
-                // A plain-text response is also supported.
+
+                // Plain-text response is also supported.
             }
         }
 
@@ -1783,7 +1966,8 @@ async function checkDatabaseConnection() {
             databaseInfo
         );
 
-        const connected = getConnectionState(databaseInfo);
+        const connected =
+            getConnectionState(databaseInfo);
 
         updateDatabaseConnectionStatus(connected);
 
@@ -1791,7 +1975,10 @@ async function checkDatabaseConnection() {
 
     } catch (error) {
 
-        console.error("Database connection error:", error);
+        console.error(
+            "Database connection error:",
+            error
+        );
 
         updateDatabaseConnectionStatus(false);
 
@@ -1800,7 +1987,7 @@ async function checkDatabaseConnection() {
 }
 
 // ==========================================
-// 25. INITIALIZE APPLICATION
+// 30. INITIALIZE APPLICATION
 // ==========================================
 
 checkDatabaseConnection();

@@ -10,17 +10,45 @@ import java.util.UUID;
 
 public interface ChatHistoryService {
 
-    ChatConversation createConversation(String userId, String firstMessage, String adkSessionId);
+    ChatConversation createConversation(
+            String userId,
+            String firstMessage,
+            String adkSessionId
+    );
 
-    ChatMessage saveMessage(UUID conversationId, String userId, String role, String content);
+    ChatMessage saveMessage(
+            UUID conversationId,
+            String userId,
+            String role,
+            String content
+    );
 
     List<ChatConversation> getRecentConversations(String userId);
 
-    List<ChatMessage> getConversationMessages(UUID conversationId, String userId);
+    List<ChatMessage> getConversationMessages(
+            UUID conversationId,
+            String userId
+    );
 
-    ChatConversation getConversation(UUID conversationId, String userId);
+    ChatConversation getConversation(
+            UUID conversationId,
+            String userId
+    );
 
-    ChatConversation getConversationBySessionId(String sessionId, String userId);
+    ChatConversation getConversationBySessionId(
+            String sessionId,
+            String userId
+    );
 
-    Optional<ChatConversation> findConversationBySessionId(String sessionId, String userId);
+    Optional<ChatConversation> findConversationBySessionId(
+            String sessionId,
+            String userId
+    );
+
+    // Update ADK session ID for an existing conversation
+    ChatConversation updateAdkSessionId(
+            UUID conversationId,
+            String userId,
+            String newSessionId
+    );
 }
