@@ -102,7 +102,7 @@ public class FileExtractionService {
 
             ParseContext context = new ParseContext();
 
-            // Read file bytes stored in PostgreSQL using Tika.
+            // Read file bytes stored in PostgresSQL using Tika.
             try (TikaInputStream inputStream = TikaInputStream.get(fileBytes, metadata)) {
                 parser.parse(inputStream, handler, metadata, context);
             }
